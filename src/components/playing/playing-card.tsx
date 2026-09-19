@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { GameCard } from "@/components/shelf/game-card";
 import { cx } from "@/components/ui";
-import { runSince, runSinceShort } from "@/lib/play/format";
+import { runFor } from "@/lib/play/format";
 import type { InProgressRow, QueuedRow } from "@/lib/collection";
 
 /**
@@ -63,23 +63,37 @@ export function PlayingCard({
  * title already is.
  *
  * `compact` is home's three-across card, about 105px wide on a phone, where
- * "PS4 · since 31 Aug 2026" truncates to "PS4 · since 31 A…". There the
- * platform is left to the cover's chip and the year is dropped for a run
- * started this year — the ambiguity it removes only exists across a new year,
- * and that is exactly when `runSinceShort` keeps it.
+ * "PS4 · 3 weeks in" truncates to "PS4 · 3 wee…". There the platform is left
+ * to the cover's chip.
  *
- * Both captions go through `src/lib/play/format.ts` rather than spelling a
- * date here, so a run the owner recorded as "August 2026" says "since Aug
- * 2026" on this card and in the play history and in the banner on the game
- * page — never "since 1 Aug 2026", a day nobody typed (GAMEEXPLOR-0037).
+ * ## Why this says "3 weeks in" and not "since 31 Aug 2026" (GAMEEXPLOR-0039)
+ *
+ * The question these two surfaces answer is "have I been sitting on this for
+ * a while?", and a date makes you do the subtraction yourself — which is
+ * precisely the arithmetic that stops being instant once a run is older than
+ * a few weeks. The start date is still one tap away on the game page, beside
+ * the control that edits it, which is where an exact answer belongs.
+ *
+ * Both captions go through `src/lib/play/format.ts` rather than spelling
+ * anything here, so a run the owner recorded as "August 2026" is measured in
+ * whole months and never reads "3 weeks" off a placeholder day nobody typed
+ * (GAMEEXPLOR-0037).
+ *
+ * `runFor` reads the clock, so a server render and the hydration that follows
+ * it disagree if local midnight falls between the two — a sub-second window,
+ * once a day, that React recovers from by re-rendering one text node. That is
+ * the same exposure `runSinceShort` has always had (`shortDay` drops the year
+ * by comparing against `new Date()`), and it is why the formatter hand-builds
+ * its strings instead of reaching for `toLocaleDateString`, which mismatches
+ * on *every* render where the two runtimes disagree about the locale.
  */
 export function RunCaption({ row, leftOff = false, compact = false }: { row: InProgressRow; leftOff?: boolean; compact?: boolean }) {
   const where = row.lastEntry ? (row.lastEntry.body ?? row.lastEntry.title ?? "") : row.note;
-  if (compact) return <span className="block truncate text-muted">since {runSinceShort(row)}</span>;
+  if (compact) return <span className="block truncate text-muted">{runFor(row)}</span>;
   return (
     <>
       <span className="block truncate text-muted">
-        {row.platformLabel} · since {runSince(row)}
+        {row.platformLabel} · {runFor(row)}
       </span>
       {leftOff && where ? (
         <span className="mt-0.5 line-clamp-3 text-faint" data-testid="left-off">

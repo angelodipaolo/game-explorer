@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShelfGame } from "./collection";
-import { applyFilters, facets, parseFilters, playVerdict, seededShuffle, serializeFilters, tonightsPicks, verdictFor } from "./filters";
+import { applyFilters, facets, orderRuns, parseFilters, playVerdict, seededShuffle, serializeFilters, tonightsPicks, verdictFor } from "./filters";
 
 function game(over: Partial<ShelfGame> & { title: string }): ShelfGame {
   return {
@@ -206,5 +206,53 @@ describe("play state", () => {
     expect(r.maybe).toEqual([]);
     expect(r.excluded).toBe(2);
     expect(applyFilters(shelf, parseFilters(new URLSearchParams("play=playing"))).confirmed.map((g) => g.name)).toEqual(["Open"]);
+  });
+});
+
+describe("orderRuns", () => {
+  const run = (name: string, startedAt: Date, startedPrecision = "day") => ({ name, startedAt, startedPrecision });
+  const names = (rows: { name: string }[]) => rows.map((r) => r.name);
+
+  const rows = [
+    run("Contra", new Date(2026, 7, 15)),
+    run("Tetris", new Date(2024, 2, 1)),
+    run("Doom", new Date(2026, 8, 1)),
+  ];
+
+  it("defaults to the newest run first, as the server already returns them", () => {
+    expect(names(orderRuns(rows, { runs: "recent" }))).toEqual(["Doom", "Contra", "Tetris"]);
+  });
+
+  it("turns it round for the pile you started and never finished", () => {
+    expect(names(orderRuns(rows, { runs: "longest" }))).toEqual(["Tetris", "Contra", "Doom"]);
+  });
+
+  it("does not mutate the list it was given", () => {
+    const before = names(rows);
+    orderRuns(rows, { runs: "longest" });
+    expect(names(rows)).toEqual(before);
+  });
+
+  it("ranks a month-precision run by its month, not by its placeholder day", () => {
+    // "Aug 2026" stores 1 August as scaffolding (GAMEEXPLOR-0037). Comparing
+    // that raw timestamp would rank it above a day-precision run started on
+    // the 15th purely on a day nobody typed — so both are compared at the
+    // start of the period they actually claim, and August precedes September.
+    const month = run("Sword of Mana", new Date(2026, 7, 1), "month");
+    const mid = run("Contra", new Date(2026, 7, 15));
+    expect(names(orderRuns([mid, month], { runs: "longest" }))).toEqual(["Sword of Mana", "Contra"]);
+    // …and the placeholder day cannot change the answer either way.
+    const lateMonth = run("Sword of Mana", new Date(2026, 7, 31), "month");
+    expect(names(orderRuns([mid, lateMonth], { runs: "longest" }))).toEqual(["Sword of Mana", "Contra"]);
+  });
+
+  it("breaks ties on name so the order is total", () => {
+    // Two runs claimed for the same month must not swap places between
+    // renders — a list that reshuffles itself on every keystroke in the
+    // filter box reads as a bug.
+    const a = run("Zelda II", new Date(2026, 7, 1), "month");
+    const b = run("Actraiser", new Date(2026, 7, 20), "month");
+    expect(names(orderRuns([a, b], { runs: "recent" }))).toEqual(["Actraiser", "Zelda II"]);
+    expect(names(orderRuns([b, a], { runs: "recent" }))).toEqual(["Actraiser", "Zelda II"]);
   });
 });

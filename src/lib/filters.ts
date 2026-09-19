@@ -1,5 +1,6 @@
 import type { ShelfGame } from "./collection";
 import { tagKey } from "./tags";
+import { startOf, storedPrecision } from "./play/precision";
 
 /**
  * Filter state lives in the URL so any view is a link. Every filter is
@@ -31,11 +32,29 @@ export type Filters = {
   strict: boolean;
   view: "grid" | "list";
   sort: "title" | "year" | "rating" | "shuffle";
+  /**
+   * The order of `/playing`'s **In progress** list, and only that list
+   * (GAMEEXPLOR-0039). `recent` is newest run first, which is what
+   * `listOpenSessions` already returns; `longest` turns it round to surface
+   * the thing you started two years ago and never finished.
+   *
+   * It sits here rather than in `sort` because the shelf's sort vocabulary is
+   * about *games* — title, year, rating — and "how long have I been playing
+   * it" is meaningless for a game with no open run, which is almost all of
+   * them. Like `sort` and `view`, and unlike everything above, it is an
+   * ordering rather than a filter, so `activeFilterCount` does not count it
+   * and the filter sheet does not show it.
+   *
+   * The queue's order is deliberately not reachable from here: it is the
+   * plan the owner curated, and `QueueList` is the one thing allowed to
+   * change it.
+   */
+  runs: "recent" | "longest";
   /** Shuffle seed so a shared link shows the same order. */
   seed: number | null;
 };
 
-export const DEFAULT_FILTERS: Filters = { q: "", platforms: [], hideHandhelds: false, players: null, mode: null, tags: [], length: null, era: null, play: null, strict: false, view: "grid", sort: "title", seed: null };
+export const DEFAULT_FILTERS: Filters = { q: "", platforms: [], hideHandhelds: false, players: null, mode: null, tags: [], length: null, era: null, play: null, strict: false, view: "grid", sort: "title", runs: "recent", seed: null };
 
 /** Hybrid systems such as Switch are intentionally not in this set. */
 export const HANDHELD_ONLY_PLATFORMS = new Set(["gb", "gbc", "gba", "ds", "3ds", "psp", "vita"]);
@@ -53,6 +72,7 @@ export function parseFilters(params: URLSearchParams | Record<string, string | s
   const play = get("play");
   const view = get("view");
   const sort = get("sort");
+  const runs = get("runs");
   const seed = Number(get("seed"));
   return {
     q: (get("q") ?? "").trim(),
@@ -67,6 +87,7 @@ export function parseFilters(params: URLSearchParams | Record<string, string | s
     strict: get("strict") === "1",
     view: view === "list" ? "list" : "grid",
     sort: sort === "year" || sort === "rating" || sort === "shuffle" ? sort : "title",
+    runs: runs === "longest" ? "longest" : "recent",
     seed: Number.isFinite(seed) && seed > 0 ? seed : null,
   };
 }
@@ -85,6 +106,7 @@ export function serializeFilters(f: Partial<Filters>): string {
   if (f.strict) p.set("strict", "1");
   if (f.view && f.view !== "grid") p.set("view", f.view);
   if (f.sort && f.sort !== "title") p.set("sort", f.sort);
+  if (f.runs && f.runs !== "recent") p.set("runs", f.runs);
   if (f.seed) p.set("seed", String(f.seed));
   const s = p.toString().replace(/%2C/g, ",");
   return s ? `?${s}` : "";
@@ -218,6 +240,30 @@ export function sortGames(games: ShelfGame[], f: Filters): ShelfGame[] {
 
 function sortKey(name: string): string {
   return name.replace(/^(the|a|an)\s+/i, "").toLowerCase();
+}
+
+/**
+ * `/playing`'s In-progress list, in the order `f.runs` asks for
+ * (GAMEEXPLOR-0039).
+ *
+ * Structural in its row type rather than taking `InProgressRow`, for the same
+ * reason `RunLike` is: this is arithmetic over two fields, and naming the view
+ * model here would make `filters.ts` depend on the shape of a page.
+ *
+ * **Ordered by the start of the period, not by the stored instant.** A run
+ * claimed as "Aug 2026" stored 1 August as scaffolding (GAMEEXPLOR-0037), and
+ * comparing that raw timestamp against a day-precision run started 15 August
+ * would rank a vaguer claim above a more precise one on the strength of a day
+ * nobody typed. `startOf` makes both sides the earliest instant the claim
+ * actually covers, which is the only comparison the data supports.
+ *
+ * Ties break on name so the order is total — two runs started the same month
+ * must not swap places between renders.
+ */
+export function orderRuns<T extends { startedAt: Date | string; startedPrecision: string; name: string }>(rows: T[], f: Pick<Filters, "runs">): T[] {
+  const at = (r: T) => startOf(new Date(r.startedAt), storedPrecision(r.startedPrecision)).getTime();
+  const dir = f.runs === "longest" ? 1 : -1;
+  return [...rows].sort((a, b) => dir * (at(a) - at(b)) || sortKey(a.name).localeCompare(sortKey(b.name)));
 }
 
 export type FilterResult = { confirmed: ShelfGame[]; maybe: ShelfGame[]; excluded: number };

@@ -159,6 +159,105 @@ export function runSinceShort(s: Pick<RunLike, "startedAt" | "startedPrecision">
   return shortStamp(s.startedAt, storedPrecision(s.startedPrecision));
 }
 
+/**
+ * The calendar day a date falls on, as a day number. Built from the local
+ * Y/M/D through `Date.UTC` rather than by dividing a local timestamp: a local
+ * day containing a DST transition is 23 or 25 hours long, so
+ * `floor(ms / 86400000)` over local midnights is off by one twice a year —
+ * which is exactly the kind of bug that shows up as "5 days" reading "4 days"
+ * for one week in March and nobody can reproduce it.
+ */
+function dayNumber(d: Date): number {
+  return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000);
+}
+
+/** Whole calendar months between two instants, ignoring the day of month. */
+function monthsBetween(a: Date, b: Date): number {
+  return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+}
+
+function plural(n: number, unit: string): string {
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
+/** The floor of a day-precision run: started and still going on the same day. */
+const TODAY = "today";
+/** The floor of a month-precision run — it began somewhere in the month we are in. */
+const THIS_PERIOD = "this month";
+
+/**
+ * **How long a run has been going, in one rough unit** — "5 days", "3 weeks",
+ * "4 months", "2 years" (GAMEEXPLOR-0039).
+ *
+ * One unit, never two ("1 year 3 months"), because every caller is a caption
+ * under a ~160px card and the question it answers is "have I been sitting on
+ * this for a while?", not "how long exactly?". The exact answer is the start
+ * date, which the game page still prints beside this.
+ *
+ * ## Precision is obeyed here too, and it is the whole subtlety
+ *
+ * A run claimed as "Aug 2026" stored a day that is scaffolding
+ * (GAMEEXPLOR-0037), so counting days from it and rendering "3 weeks" would
+ * invent the precision this app refuses to invent — and it would *drift*: the
+ * same run would read "2 weeks" or "4 weeks" purely from where in August the
+ * placeholder landed. So a month-precision run is measured in whole calendar
+ * months from the month it names, and never says days or weeks at all. Its
+ * floor is `THIS_PERIOD` rather than "0 months".
+ *
+ * The rungs for a day-precision run:
+ *
+ * ```
+ * same day          today
+ * 1–6 days          5 days
+ * 7–27 days         3 weeks      (4 weeks would be better said as a month)
+ * 28 days–1 year    4 months
+ * 12 months on      2 years
+ * ```
+ *
+ * `now` is a parameter, not a `new Date()` inside the function, because both
+ * callers render on the server and again in the browser that hydrates them.
+ * At day granularity the two agree except across a midnight that falls between
+ * the two renders; passing it in is what lets the tests pin every boundary
+ * without mocking the clock.
+ */
+export function runElapsed(s: Pick<RunLike, "startedAt" | "startedPrecision">, now: Date = new Date()): string {
+  const at = new Date(s.startedAt);
+  const precision = storedPrecision(s.startedPrecision);
+
+  // Whole months, discounting a month that has not come round to its day yet:
+  // 31 Aug → 29 Sep is not a month. At month precision there is no day to
+  // discount by, and reading the placeholder would be the bug described above.
+  const months = Math.max(0, monthsBetween(at, now) - (precision === "day" && now.getDate() < at.getDate() ? 1 : 0));
+
+  if (precision === "month") {
+    if (months <= 0) return THIS_PERIOD;
+    return months < 12 ? plural(months, "month") : plural(Math.floor(months / 12), "year");
+  }
+
+  // A negative span means the start is in the future — a clock skew between
+  // the mini and a phone, or a date typed ahead. "today" is the honest floor;
+  // "-3 days" is not a thing a caption should ever say.
+  const days = Math.max(0, dayNumber(now) - dayNumber(at));
+  if (days === 0) return TODAY;
+  if (days < 7) return plural(days, "day");
+  if (days < 28) return plural(Math.floor(days / 7), "week");
+  return months < 12 ? plural(Math.max(1, months), "month") : plural(Math.floor(months / 12), "year");
+}
+
+/**
+ * `runElapsed` as the phrase a caption actually renders: "3 weeks in",
+ * "started today", "started this month".
+ *
+ * It exists so that no component composes the sentence itself. `RunCaption`
+ * doing `` `${runElapsed(row)} in` `` would be correct for four of the six
+ * shapes and read "today in" and "this month in" for the other two — and the
+ * card that got it wrong would be the one you look at most.
+ */
+export function runFor(s: Pick<RunLike, "startedAt" | "startedPrecision">, now: Date = new Date()): string {
+  const elapsed = runElapsed(s, now);
+  return elapsed === TODAY || elapsed === THIS_PERIOD ? `started ${elapsed}` : `${elapsed} in`;
+}
+
 /** The local calendar day as `YYYY-MM-DD`: what `<input type="date">` holds, read back as local midnight. */
 export function dateInput(d: Date | string = new Date()): string {
   const x = new Date(d);

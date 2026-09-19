@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useMemo } from "react";
 import type { InProgressRow, QueuedRow } from "@/lib/collection";
 import type { Viewer } from "@/lib/viewer";
-import { activeFilterCount, facets as buildFacets, splitInOrder } from "@/lib/filters";
-import { Button } from "@/components/ui";
+import { activeFilterCount, facets as buildFacets, orderRuns, splitInOrder } from "@/lib/filters";
+import type { Filters } from "@/lib/filters";
+import { Button, cx } from "@/components/ui";
 import { FilterBar } from "@/components/filters/filter-bar";
 import { shelfGrid } from "@/components/shelf/grid";
 import { useFilters } from "@/components/shelf/use-filters";
@@ -14,9 +15,14 @@ import { QueueList } from "./queue-list";
 
 /**
  * `/playing`, with the shelf's filters over it (GAMEEXPLOR-0015). The page is
- * two ordered lists — open runs, newest first, and the curated queue — and the
- * order is the whole point of both, so filtering here only ever *removes*
- * rows. Nothing is sorted, which is why `sortGames` is nowhere in this file.
+ * two ordered lists — open runs and the curated queue — and the order is the
+ * whole point of both, so filtering here only ever *removes* rows.
+ *
+ * `sortGames` is still nowhere in this file, and that is the distinction worth
+ * keeping: the shelf sorts *games* by title, year or rating, and neither of
+ * these lists is a shelf. The queue's order is the owner's plan and no control
+ * reorders it from here. In progress has exactly one axis, the run's own start
+ * date, and `orderRuns` is what turns it round (GAMEEXPLOR-0039).
  *
  * `useFilters` is used without `scrollTopOnChange`: that is the shelf's
  * behaviour, where a filter change is a screenful of different games. This
@@ -33,9 +39,15 @@ export function Playing({ inProgress, upNext, viewer }: { inProgress: InProgress
   // that are actually on this page with counts that add up — a "SNES (12)"
   // borrowed from the shelf would be a lie here.
   const facets = useMemo(() => buildFacets([...inProgress, ...upNext].map((r) => r.game)), [inProgress, upNext]);
-  // `splitInOrder`, never `applyFilters`: the latter re-sorts, and run recency
-  // and the queue's curated `position` are the content of these two lists.
-  const open = useMemo(() => shown(splitInOrder(inProgress, filters)), [inProgress, filters]);
+  // `splitInOrder`, never `applyFilters`: the latter re-sorts by the shelf's
+  // `sort`, and the queue's curated `position` is the content of that list.
+  //
+  // In progress is the one list with an order the owner may change, and
+  // `orderRuns` runs *before* the split so the three-valued grouping is
+  // applied to the order that will be rendered (GAMEEXPLOR-0039). Sorting
+  // after the split would re-order `kept` and undo the thing `splitInOrder`
+  // exists to guarantee.
+  const open = useMemo(() => shown(splitInOrder(orderRuns(inProgress, filters), filters)), [inProgress, filters]);
   const queue = useMemo(() => shown(splitInOrder(upNext, filters)), [upNext, filters]);
 
   return (
@@ -47,7 +59,13 @@ export function Playing({ inProgress, upNext, viewer }: { inProgress: InProgress
       </div>
 
       <section className="mt-6">
-        <SectionHeading label="In progress" shown={open.shown} total={inProgress.length} active={active} />
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <SectionHeading label="In progress" shown={open.shown} total={inProgress.length} active={active} />
+          {/* Offered only when there is an order to change. One run cannot be
+              sorted, and two barely can, but the control is about the pile of
+              half-finished games — so it appears as soon as there is a pile. */}
+          {inProgress.length > 1 ? <RunOrder value={filters.runs} set={set} /> : null}
+        </div>
         {open.shown ? (
           <div className={shelfGrid} role="list" data-testid="in-progress">
             {open.kept.map((r, i) => (
@@ -106,6 +124,32 @@ export function Playing({ inProgress, upNext, viewer }: { inProgress: InProgress
  */
 function shown<T extends { ownedGameId: string }>(s: { confirmed: T[]; maybe: T[]; kept: T[]; excluded: number }) {
   return { ...s, shown: s.kept.length, dim: new Set(s.maybe.map((r) => r.ownedGameId)) };
+}
+
+/**
+ * Newest first, or longest running first (GAMEEXPLOR-0039).
+ *
+ * Two buttons rather than a `<select>`: there are exactly two orders and the
+ * page is read one-handed on a phone, where a native select is a modal sheet
+ * for a binary choice. The state is the URL (`?runs=longest`), so the view the
+ * owner is looking at stays linkable — the same rule the filters follow.
+ */
+function RunOrder({ value, set }: { value: Filters["runs"]; set: (patch: Partial<Filters>) => void }) {
+  return (
+    <div className="mb-3 inline-flex rounded-full border border-border p-0.5 text-xs" role="group" aria-label="Order runs by" data-testid="run-order">
+      {(["recent", "longest"] as const).map((v) => (
+        <button
+          key={v}
+          onClick={() => set({ runs: v })}
+          aria-pressed={value === v}
+          className={cx("tap-44 min-h-8 rounded-full px-3", value === v ? "bg-surface font-semibold text-text" : "text-muted hover:text-text")}
+          data-testid={`run-order-${v}`}
+        >
+          {v === "recent" ? "Recently started" : "Longest running"}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function SectionHeading({ label, shown, total, active }: { label: string; shown: number; total: number; active: number }) {

@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { PlaySession } from "@prisma/client";
 import { apiError } from "@/components/ui";
-import { runSince } from "@/lib/play/format";
+import { runFor, runSince } from "@/lib/play/format";
+import { RunForm, type RunBody } from "@/components/game/run-form";
 
 /**
  * The primary action, moved above the fold: the open-run banner and the
@@ -19,6 +20,7 @@ import { runSince } from "@/lib/play/format";
 export function PlayControls({ gameId, sessions, queued, canEdit }: { gameId: string; sessions: PlaySession[]; queued: boolean; canEdit: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const open = sessions.find((s) => !s.endedAt) ?? null;
   const closed = sessions.filter((s) => s.endedAt);
@@ -44,6 +46,20 @@ export function PlayControls({ gameId, sessions, queued, canEdit }: { gameId: st
   }
 
   const start = () => call("POST", `/api/games/${gameId}/sessions`, {});
+  /**
+   * Correcting when this run began (GAMEEXPLOR-0039). The server has always
+   * taken it — `startedAt` has been in `sessionPatchSchema` since runs
+   * existed — and Play history has always offered it; what was missing was an
+   * affordance anywhere near the date itself, ~2,000px above the section that
+   * had one. The form closes only on success, so a refused edit (an inverted
+   * range, a stale page) leaves the values on screen to fix rather than
+   * throwing them away behind a reopened banner.
+   */
+  const editStart = async (body: RunBody) => {
+    if (!open || !(await call("PATCH", `/api/sessions/${open.id}`, body))) return false;
+    setEditing(false);
+    return true;
+  };
   // `endedAt` has to be sent along with `outcome` — the route refuses the two
   // apart (GAMEEXPLOR-0038: closing a run without an end date is a 400, not a
   // default to "now"), so this is the one date the UI, not the owner, is
@@ -60,7 +76,7 @@ export function PlayControls({ gameId, sessions, queued, canEdit }: { gameId: st
     // about the collection, not a control.
     return (
       <div className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-full bg-accent/15 px-3 text-sm text-accent" data-testid="open-run">
-        <span aria-hidden>▶</span> Playing since {runSince(open)}
+        <span aria-hidden>▶</span> Playing since {runSince(open)} · {runFor(open)}
       </div>
     );
   }
@@ -70,9 +86,18 @@ export function PlayControls({ gameId, sessions, queued, canEdit }: { gameId: st
       {open ? (
         <div className="rounded-xl border border-accent/50 bg-accent/10 p-3" data-testid="open-run">
           <div className="font-display text-sm font-bold">
-            <span className="text-accent" aria-hidden>▶</span> Playing since {runSince(open)}
+            <span className="text-accent" aria-hidden>▶</span> Playing since {runSince(open)} <span className="font-normal text-muted">· {runFor(open)}</span>
           </div>
           {open.note ? <p className="mt-1 text-sm text-muted">{open.note}</p> : null}
+          {/* The date edit, where the date is. `RunForm` is the same component
+              Play history opens behind its own Edit — see run-form.tsx for why
+              there is not a second one. On the open run it renders the start
+              field alone: no end date, no outcome. */}
+          {editing ? (
+            <div className="mt-3">
+              <RunForm initial={open} busy={busy} onCancel={() => setEditing(false)} onSubmit={editStart} />
+            </div>
+          ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
             <button onClick={() => finish("completed")} disabled={busy} className="min-h-11 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-ink disabled:opacity-40" data-testid="finish-run">
               Finished
@@ -80,6 +105,13 @@ export function PlayControls({ gameId, sessions, queued, canEdit }: { gameId: st
             <button onClick={() => finish("abandoned")} disabled={busy} className="min-h-11 rounded-xl border border-border bg-surface px-4 text-sm hover:border-muted disabled:opacity-40" data-testid="give-up-run">
               Gave up
             </button>
+            {/* After the two outcomes, not before them: this is a correction,
+                and Finished is the button this banner exists for. */}
+            {editing ? null : (
+              <button onClick={() => setEditing(true)} disabled={busy} className="min-h-11 rounded-xl border border-border bg-surface px-4 text-sm hover:border-muted disabled:opacity-40" data-testid="edit-start-date" aria-label={`Change the start date, currently ${runSince(open)}`}>
+                Change date
+              </button>
+            )}
             {/* The mis-tap escape: the run never happened, so it is deleted rather than closed. */}
             <button
               onClick={() => confirm("Undo starting this run? It is removed from the log.") && call("DELETE", `/api/sessions/${open.id}`)}
