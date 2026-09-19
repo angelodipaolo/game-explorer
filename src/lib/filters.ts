@@ -1,6 +1,7 @@
 import type { ShelfGame } from "./collection";
 import { tagKey } from "./tags";
 import { startOf, storedPrecision } from "./play/precision";
+import { copyKey } from "./formats";
 
 /**
  * Filter state lives in the URL so any view is a link. Every filter is
@@ -196,7 +197,12 @@ export function verdictFor(g: ShelfGame, f: Filters): Verdict {
   // "no" there would hide the arcade Donkey Kong from
   // `/series/donkey-kong?missing=1&platform=nes` as though it were ruled out,
   // when the truth is that we do not know what it ran on.
-  if (f.platforms.length) vs.push(!g.copies.length ? "unknown" : g.copies.some((c) => f.platforms.includes(c.platform)) ? "yes" : "no");
+  // Matched on `copyKey`, not on the bare slug: a Switch Online copy answers
+  // to `n64.nso` and a cartridge to `n64`, so "my N64 shelf" never silently
+  // includes a game with no cartridge behind it (GAMEEXPLOR-0040). Physical
+  // keeps the bare slug, so every `?platform=nes` link ever shared still
+  // means what it meant.
+  if (f.platforms.length) vs.push(!g.copies.length ? "unknown" : g.copies.some((c) => f.platforms.includes(copyKey(c.platform, c.format))) ? "yes" : "no");
   if (f.hideHandhelds) vs.push(g.copies.length > 0 && g.copies.every((c) => HANDHELD_ONLY_PLATFORMS.has(c.platform)) ? "no" : "yes");
   if (f.tags.length) {
     const have = gameTags(g);
@@ -331,11 +337,16 @@ export function facets(games: ShelfGame[]): Facets {
     for (const game of games) for (const t of pick(game)) m.set(t, (m.get(t) ?? 0) + 1);
     return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   };
+  // Keyed by `copyKey`, so "N64" and "N64 · Switch Online" are two rows in the
+  // sheet with counts that add up separately. `c.platformLabel` is already the
+  // combined label — `copyLabel`'s output, set in `collection.ts` — so the row
+  // names itself and nothing here spells a platform.
   for (const game of games) {
     for (const c of game.copies) {
-      const cur = p.get(c.platform) ?? { label: c.platformLabel, count: 0 };
+      const key = copyKey(c.platform, c.format);
+      const cur = p.get(key) ?? { label: c.platformLabel, count: 0 };
       cur.count++;
-      p.set(c.platform, cur);
+      p.set(key, cur);
     }
   }
   return {

@@ -5,6 +5,13 @@ export const importRowInputSchema = z.object({
   title: z.string().trim().min(1, "title is required").max(200),
   /** Free text; resolved through platform aliases. Null means "unknown, assume default". */
   platform: z.string().trim().max(60).nullable().optional(),
+  /**
+   * How this copy is had — free text resolved through `src/lib/formats.ts`
+   * ("nso", "Switch Online", "cartridge"). Absent means a physical copy,
+   * which is what every row meant before this field existed; a value that
+   * does not resolve holds the row as `invalid` rather than defaulting.
+   */
+  format: z.string().trim().max(40).nullable().optional(),
   quantity: z.coerce.number().int().min(1).max(999).default(1),
   completeness: z.string().trim().max(40).nullable().optional(),
   condition: z.string().trim().max(40).nullable().optional(),
@@ -33,6 +40,7 @@ export const decideRowSchema = z.object({
   igdbId: z.number().int().positive().nullable().optional(),
   title: z.string().trim().min(1).max(200).optional(),
   platform: z.string().trim().max(60).optional(),
+  format: z.string().trim().max(40).optional(),
   quantity: z.number().int().min(1).max(999).optional(),
   decidedBy: z.enum(["user", "agent"]).default("user"),
 });

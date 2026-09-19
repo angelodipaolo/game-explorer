@@ -6,7 +6,7 @@ import { platformLabel } from "./platforms";
 function row(title: string, platform: string, igdbId: number | null, ownedId = `${title}-${platform}`): ShelfGame {
   return {
     id: ownedId, title, name: title, platform, platformLabel: platform.toUpperCase(),
-    copies: [{ ownedId, platform, platformLabel: platform.toUpperCase(), quantity: 1 }], quantity: 1,
+    copies: [{ ownedId, platform, format: "physical", platformLabel: platform.toUpperCase(), platformShort: platform.toUpperCase(), quantity: 1 }], quantity: 1,
     igdbId, cover: null, year: null, genres: [], themes: [], perspectives: [], rating: null, playtime: null,
     players: { label: "", brief: "", tier: "unknown", max: null, coop: null, multiplayer: null, single: null, simultaneous: null, verified: false },
     hasScreenshots: false, tags: [], similar: [], summary: null, play: { status: "never", runs: 0, lastPlayedAt: null },
@@ -48,7 +48,7 @@ describe("groupShelf", () => {
 
   it("adds up copies on the same platform", () => {
     const out = groupShelf([row("Halo 3", "x360", 5, "a"), row("Halo 3", "x360", 5, "b")]);
-    expect(out[0].copies).toEqual([{ ownedId: "a", platform: "x360", platformLabel: "X360", quantity: 2 }]);
+    expect(out[0].copies).toEqual([{ ownedId: "a", platform: "x360", platformLabel: "X360", quantity: 2, format: "physical" as const, platformShort: "X360" }]);
   });
 });
 

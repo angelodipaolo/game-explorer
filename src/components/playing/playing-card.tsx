@@ -66,6 +66,10 @@ export function PlayingCard({
  * "PS4 · 3 weeks in" truncates to "PS4 · 3 wee…". There the platform is left
  * to the cover's chip.
  *
+ * `platformShort` on the wide one, for the same reason one rung up: a Switch
+ * Online copy's long label is "N64 · Switch Online", which on a 160px card
+ * leaves "3 ye…" of the thing this caption exists to say.
+ *
  * ## Why this says "3 weeks in" and not "since 31 Aug 2026" (GAMEEXPLOR-0039)
  *
  * The question these two surfaces answer is "have I been sitting on this for
@@ -93,7 +97,7 @@ export function RunCaption({ row, leftOff = false, compact = false }: { row: InP
   return (
     <>
       <span className="block truncate text-muted">
-        {row.platformLabel} · {runFor(row)}
+        {row.platformShort} · {runFor(row)}
       </span>
       {leftOff && where ? (
         <span className="mt-0.5 line-clamp-3 text-faint" data-testid="left-off">

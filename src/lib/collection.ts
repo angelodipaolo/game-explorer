@@ -2,7 +2,8 @@ import { prisma } from "@/lib/db";
 import { matchSimilarToOwned } from "@/lib/owned-match";
 import { catalogPlayerData, resolvePlayerProfile, type PlayerProfile } from "@/lib/facts";
 import { describePlayers, playersShort, type PlayerTier } from "@/lib/players";
-import { platformBySlug, platformLabel } from "@/lib/platforms";
+import { platformBySlug } from "@/lib/platforms";
+import { copyKey, copyLabel, copyShort, storedFormat, type Format } from "@/lib/formats";
 import { resolveTags, type EffectiveTag } from "@/lib/tags";
 import { codesFor, type GameCode } from "@/lib/codes/service";
 import { mapsFor, type MapWithMarkers } from "@/lib/maps/service";
@@ -75,7 +76,20 @@ export type ShelfGame = {
 /** `PlayState` without the open session id, which only the game page needs. */
 export type ShelfPlay = { status: PlayState["status"]; runs: number; lastPlayedAt: Date | null };
 
-export type ShelfCopy = { ownedId: string; platform: string; platformLabel: string; quantity: number };
+/**
+ * One owned copy inside a grouped shelf entry.
+ *
+ * `platformLabel` is `copyLabel`'s output, not `platformLabel`'s — so a Switch
+ * Online copy reads "N64 · Switch Online" everywhere a cartridge reads "N64",
+ * and no component has to know that the distinction exists (GAMEEXPLOR-0040).
+ *
+ * `platformShort` is the same fact for a chip: "N64 · NSO". Both are built
+ * here rather than one being derived from the other in a component, because
+ * the card joins *several* copies into one chip — "N64 · Switch Online · SNES"
+ * reads as three platforms, and "N64 · NSO · SNES" reads as two copies of
+ * which one is a subscription.
+ */
+export type ShelfCopy = { ownedId: string; platform: string; format: Format; platformLabel: string; platformShort: string; quantity: number };
 
 /**
  * Play state for a grouped entry, across every copy of the game.
@@ -109,7 +123,10 @@ export function groupShelf(rows: ShelfGame[]): ShelfGame[] {
       continue;
     }
     for (const c of r.copies) {
-      const existing = g.copies.find((x) => x.platform === c.platform);
+      // Platform *and* format: a cartridge and a Switch Online copy of one
+      // game are two copies, not one with a quantity of two. They are played
+      // differently and only one of them survives a lapsed subscription.
+      const existing = g.copies.find((x) => x.platform === c.platform && x.format === c.format);
       if (existing) existing.quantity += c.quantity;
       else g.copies.push(c);
     }
@@ -193,8 +210,8 @@ export async function loadOwnedRows(ids?: string[]): Promise<ShelfGame[]> {
       title: g.title,
       name: c?.name ?? g.title,
       platform: g.platform,
-      platformLabel: platformLabel(g.platform),
-      copies: [{ ownedId: g.id, platform: g.platform, platformLabel: platformLabel(g.platform), quantity: g.quantity }],
+      platformLabel: copyLabel(g.platform, g.format),
+      copies: [{ ownedId: g.id, platform: g.platform, format: storedFormat(g.format), platformLabel: copyLabel(g.platform, g.format), platformShort: copyShort(g.platform, g.format), quantity: g.quantity }],
       quantity: g.quantity,
       igdbId: c?.igdbId ?? null,
       cover: c?.coverImageId ?? null,
@@ -229,28 +246,34 @@ export type PlatformCount = { slug: string; label: string; count: number };
  * merges them. `total` is the number of grouped entries, which is the
  * "All N games" the shelf prints; grouping by `catalogGameId` partitions the
  * rows identically to `groupShelf`'s `igdbId`, since the two are the same key.
+ *
+ * Keyed on `copyKey`, like `facets()`, so a Switch Online copy is its own row
+ * with its own count (GAMEEXPLOR-0040). It has to be: each row links to
+ * `/shelf?platform=<slug>`, and a drawer that counted NSO copies under "N64"
+ * would send you to a page showing fewer games than the number you tapped.
  */
 export async function platformCounts(): Promise<{ platforms: PlatformCount[]; total: number }> {
   // No `catalogGame` join: the only place a catalog name could be read is the
   // branch where `catalogGameId` is null, and there the relation is null too —
   // so `name` there is always the shelf title, which is exactly what
   // `groupShelf` falls back to.
-  const rows = await prisma.ownedGame.findMany({ select: { platform: true, catalogGameId: true, title: true } });
+  const rows = await prisma.ownedGame.findMany({ select: { platform: true, format: true, catalogGameId: true, title: true } });
   const groups = new Set<string>();
   const copies = new Set<string>();
   const counts = new Map<string, number>();
   for (const r of rows) {
     const key = r.catalogGameId != null ? `c:${r.catalogGameId}` : `t:${r.title.toLowerCase()}`;
     groups.add(key);
-    const copy = `${key}|${r.platform}`;
+    const slug = copyKey(r.platform, r.format);
+    const copy = `${key}|${slug}`;
     if (copies.has(copy)) continue;
     copies.add(copy);
-    counts.set(r.platform, (counts.get(r.platform) ?? 0) + 1);
+    counts.set(slug, (counts.get(slug) ?? 0) + 1);
   }
   return {
     // Biggest shelf first, then alphabetical: `findMany` has no order here, and
     // a menu whose rows swap places between page loads is unusable.
-    platforms: [...counts].map(([slug, count]) => ({ slug, label: platformLabel(slug), count })).sort((a, b) => b.count - a.count || a.slug.localeCompare(b.slug)),
+    platforms: [...counts].map(([slug, count]) => ({ slug, label: copyLabel(slug.split(".")[0], slug.split(".")[1]), count })).sort((a, b) => b.count - a.count || a.slug.localeCompare(b.slug)),
     total: groups.size,
   };
 }
@@ -304,6 +327,7 @@ export type GameDetail = ShelfGame & {
 export type CopyDetail = {
   ownedId: string;
   platform: string;
+  format: Format;
   platformLabel: string;
   completeness: string | null;
   condition: string | null;
@@ -347,7 +371,7 @@ export async function loadGame(id: string): Promise<GameDetail | null> {
   const similarIds = c ? (JSON.parse(c.similarGameIds) as number[]) : [];
   const [similarCatalog, ownedLinks, codes, maps, bookmarks, manuals, sessions, journal, queueEntry, series, copyRows] = await Promise.all([
     similarIds.length ? prisma.catalogGame.findMany({ where: { igdbId: { in: similarIds } } }) : Promise.resolve([]),
-    prisma.ownedGame.findMany({ where: { catalogGameId: { not: null } }, select: { id: true, catalogGameId: true, platform: true, catalogGame: { select: { parentIgdbId: true } } } }),
+    prisma.ownedGame.findMany({ where: { catalogGameId: { not: null } }, select: { id: true, catalogGameId: true, platform: true, format: true, catalogGame: { select: { parentIgdbId: true } } } }),
     codesFor(id),
     mapsFor(id),
     bookmarksFor(id),
@@ -368,6 +392,7 @@ export async function loadGame(id: string): Promise<GameDetail | null> {
     return {
       ownedId: cp.ownedId,
       platform: cp.platform,
+      format: cp.format,
       platformLabel: cp.platformLabel,
       completeness: r?.completeness ?? null,
       condition: r?.condition ?? null,
@@ -382,7 +407,7 @@ export async function loadGame(id: string): Promise<GameDetail | null> {
     new Map(similarCatalog.map((x) => [x.igdbId, x.parentIgdbId])),
     ownedLinks.map((o) => ({ id: o.id, catalogGameId: o.catalogGameId, parentIgdbId: o.catalogGame?.parentIgdbId ?? null })),
   );
-  const platformOfOwned = new Map(ownedLinks.map((o) => [o.id, o.platform]));
+  const platformOfOwned = new Map(ownedLinks.map((o) => [o.id, copyLabel(o.platform, o.format)]));
   const seenOwned = new Set<string>();
   const similarGames: SimilarGame[] = [];
   for (const sid of similarIds) {
@@ -399,7 +424,7 @@ export async function loadGame(id: string): Promise<GameDetail | null> {
       cover: x.coverImageId,
       year: x.firstReleaseDate ? x.firstReleaseDate.getUTCFullYear() : null,
       ownedId,
-      platformLabel: ownedId ? platformLabel(platformOfOwned.get(ownedId)!) : (arr(x.platformNames).map((n) => platformBySlug(n)?.short ?? n)[0] ?? null),
+      platformLabel: ownedId ? platformOfOwned.get(ownedId)! : (arr(x.platformNames).map((n) => platformBySlug(n)?.short ?? n)[0] ?? null),
     });
   }
   similarGames.sort((a, b) => Number(!!b.ownedId) - Number(!!a.ownedId));
@@ -446,6 +471,13 @@ export type PlayingGame = {
   name: string;
   cover: string | null;
   platformLabel: string;
+  /**
+   * The chip form, `N64 · NSO` (GAMEEXPLOR-0040). `/playing`'s caption is one
+   * line on a ~160px card and it spends the rest of that line on how long the
+   * run has been going, so the long "N64 · Switch Online" truncates the part
+   * you came to read. The game page, which has a paragraph, uses the long one.
+   */
+  platformShort: string;
   /**
    * The whole shelf entry for this copy, so `/playing` can filter with the
    * shelf's own `verdictFor`/`facets` instead of growing a second filter
@@ -515,7 +547,8 @@ export async function loadPlaying(): Promise<{ inProgress: InProgressRow[]; upNe
       ownedGameId: o.id,
       name: o.catalogGame?.name ?? o.title,
       cover: o.catalogGame?.coverImageId ?? null,
-      platformLabel: platformLabel(o.platform),
+      platformLabel: copyLabel(o.platform, o.format),
+      platformShort: copyShort(o.platform, o.format),
       game: g,
     };
   };

@@ -27,7 +27,7 @@ function game(over: Partial<ShelfGame> & { title: string }): ShelfGame {
     name: over.title,
     platform,
     platformLabel,
-    copies: over.copies ?? [{ ownedId: id, platform, platformLabel, quantity: 1 }],
+    copies: over.copies ?? [{ ownedId: id, platform, platformLabel, platformShort: platformLabel, quantity: 1, format: "physical" as const }],
     quantity: 1,
     igdbId: null,
     cover: "c",
@@ -63,7 +63,7 @@ const missing = (g: ShelfGame, platforms: string[], section: string | null = nul
   id: g.id,
   section,
   ownedId: null,
-  game: { ...g, quantity: 0, copies: platforms.map((platform) => ({ ownedId: "", platform, platformLabel: platform.toUpperCase(), quantity: 0 })) },
+  game: { ...g, quantity: 0, copies: platforms.map((platform) => ({ ownedId: "", platform, platformLabel: platform.toUpperCase(), quantity: 0, format: "physical" as const, platformShort: platform.toUpperCase() })) },
 });
 
 // One series in curated order: two you own, two you do not, in the order a

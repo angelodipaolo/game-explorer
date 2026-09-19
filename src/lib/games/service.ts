@@ -9,7 +9,8 @@ import { journalImages } from "@/lib/journal/image";
 import { manualImages } from "@/lib/manuals/image";
 import { deleteImage as deleteMapImage } from "@/lib/maps/image";
 import { musicFiles } from "@/lib/music/audio";
-import { platformLabel, resolvePlatform } from "@/lib/platforms";
+import { resolvePlatform } from "@/lib/platforms";
+import { copyLabel, FORMATS, resolveFormat, storedFormat, type Format } from "@/lib/formats";
 
 /**
  * The `OwnedGame` record itself, over HTTP (GAMEEXPLOR-0028).
@@ -70,6 +71,15 @@ export type GameRow = {
   igdbId: number | null;
   name: string;
   platform: string;
+  /**
+   * How the copy is had: `physical` | `nso` (GAMEEXPLOR-0040). Distinct from
+   * `platform`, which stays the console the game *is* — a Switch Online
+   * Ocarina of Time is `{ platform: "n64", format: "nso" }`, so an agent
+   * asking for the N64 shelf finds it and an agent reporting on what is on
+   * the shelf can tell it apart from a cartridge.
+   */
+  format: Format;
+  /** `N64`, or `N64 · Switch Online` — `copyLabel`, never spelled here. */
   platformLabel: string;
   quantity: number;
   coverImageId: string | null;
@@ -104,6 +114,7 @@ const ROW_COLUMNS = {
   id: true,
   title: true,
   platform: true,
+  format: true,
   quantity: true,
   catalogGameId: true,
   catalogGame: { select: { name: true, coverImageId: true, firstReleaseDate: true } },
@@ -117,7 +128,8 @@ function toRow(o: RowShape): GameRow {
     igdbId: o.catalogGameId,
     name: o.catalogGame?.name ?? o.title,
     platform: o.platform,
-    platformLabel: platformLabel(o.platform),
+    format: storedFormat(o.format),
+    platformLabel: copyLabel(o.platform, o.format),
     quantity: o.quantity,
     coverImageId: o.catalogGame?.coverImageId ?? null,
     firstReleaseYear: o.catalogGame?.firstReleaseDate ? o.catalogGame.firstReleaseDate.getUTCFullYear() : null,
@@ -267,6 +279,16 @@ function afterCursor(c: Cursor): Prisma.OwnedGameWhereInput {
 export const listGamesSchema = z.object({
   q: z.string().trim().max(200).optional(),
   platform: z.array(z.string().trim().min(1)).max(20).optional(),
+  /**
+   * Repeatable like `platform`, and orthogonal to it: `?platform=n64` is every
+   * N64 game however you have it, `?platform=n64&format=nso` is the Switch
+   * Online ones, `?format=physical` is the whole physical shelf.
+   *
+   * Deliberately *not* the shelf filter's composite `n64.nso` key. That key
+   * exists so one facet row is one clickable value in a sheet; an agent is
+   * asking a two-part question and two parameters is how it asks one.
+   */
+  format: z.array(z.string().trim().min(1)).max(10).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT),
   cursor: z.string().min(1).max(500).optional(),
 });
@@ -293,7 +315,8 @@ export type ListGamesQuery = z.infer<typeof listGamesSchema>;
 export function parseListQuery(params: URLSearchParams): ListGamesQuery {
   const one = (name: string) => params.get(name) || undefined;
   const platform = params.getAll("platform").filter((p) => p.trim() !== "");
-  return listGamesSchema.parse({ q: one("q"), platform: platform.length ? platform : undefined, limit: one("limit"), cursor: one("cursor") });
+  const format = params.getAll("format").filter((p) => p.trim() !== "");
+  return listGamesSchema.parse({ q: one("q"), platform: platform.length ? platform : undefined, format: format.length ? format : undefined, limit: one("limit"), cursor: one("cursor") });
 }
 
 function platformClause(input: string[] | undefined): Prisma.OwnedGameWhereInput | null {
@@ -304,6 +327,22 @@ function platformClause(input: string[] | undefined): Prisma.OwnedGameWhereInput
     return hit.slug;
   });
   return { platform: { in: [...new Set(slugs)] } };
+}
+
+/**
+ * The same stance as `platformClause` on a value it does not know: a `400`
+ * naming the field, never an empty page. "You own no Switch Online games" and
+ * "I have never heard of `steam`" are indistinguishable in a result set, and
+ * only one of them is worth the caller retrying.
+ */
+function formatClause(input: string[] | undefined): Prisma.OwnedGameWhereInput | null {
+  if (!input?.length) return null;
+  const formats = input.map((f) => {
+    const hit = resolveFormat(f);
+    if (!hit) throw new EnrichmentError(`unknown format "${f}" — this app knows ${FORMATS.join(" and ")} (see src/lib/formats.ts)`, 400);
+    return hit;
+  });
+  return { format: { in: [...new Set(formats)] } };
 }
 
 /**
@@ -321,7 +360,7 @@ function platformClause(input: string[] | undefined): Prisma.OwnedGameWhereInput
  * and it does not belong in an id-handing endpoint.
  */
 export async function listGames(query: ListGamesQuery): Promise<GameList> {
-  const clauses = [titleSearchClause(query.q), platformClause(query.platform), query.cursor ? afterCursor(decodeCursor(query.cursor)) : null].filter(
+  const clauses = [titleSearchClause(query.q), platformClause(query.platform), formatClause(query.format), query.cursor ? afterCursor(decodeCursor(query.cursor)) : null].filter(
     (c): c is Prisma.OwnedGameWhereInput => c !== null,
   );
   const rows = await prisma.ownedGame.findMany({
@@ -385,6 +424,8 @@ async function requireGame(ownedGameId: string) {
 export const gamePatchSchema = z
   .object({
     platform: z.string().trim().min(1).max(60).optional(),
+    /** `physical` | `nso`, or any spelling `resolveFormat` knows. */
+    format: z.string().trim().min(1).max(40).optional(),
     quantity: z.number().int().min(1).max(999).optional(),
     condition: z.string().trim().max(120).nullish(),
     igdbId: z.number().int().positive().nullish(),
@@ -448,11 +489,14 @@ async function relinkCatalog(igdbId: number, sync: SyncLink): Promise<void> {
 }
 
 /**
- * Apply a correction. The platform change is the one that can collide:
- * `@@unique([normalizedTitle, platform])` means moving a copy onto a platform
- * where the same title already sits is a merge, not an edit, and this API does
- * not merge — the caller wanted `quantity` on the row that is already there
- * and a `DELETE` on this one.
+ * Apply a correction. The platform and format changes are the ones that can
+ * collide: `@@unique([normalizedTitle, platform, format])` means moving a copy
+ * onto a platform-and-format pair where the same title already sits is a
+ * merge, not an edit, and this API does not merge — the caller wanted
+ * `quantity` on the row that is already there and a `DELETE` on this one.
+ *
+ * Changing `format` is how a copy the importer filed as a cartridge becomes a
+ * Switch Online one, which is the common correction now that both exist.
  */
 export async function updateGame(ownedGameId: string, patch: GamePatch, sync: SyncLink = liveSync): Promise<GameDetail> {
   await requireGame(ownedGameId);
@@ -462,6 +506,13 @@ export async function updateGame(ownedGameId: string, patch: GamePatch, sync: Sy
     const hit = resolvePlatform(patch.platform);
     if (!hit) throw new EnrichmentError(`unknown platform "${patch.platform}" — see src/lib/platforms.ts for the slugs and aliases this app knows`, 400);
     platform = hit.slug;
+  }
+
+  let format: Format | undefined;
+  if (patch.format !== undefined) {
+    const hit = resolveFormat(patch.format);
+    if (!hit) throw new EnrichmentError(`unknown format "${patch.format}" — this app knows ${FORMATS.join(" and ")} (see src/lib/formats.ts)`, 400);
+    format = hit;
   }
 
   // `undefined` is "leave it alone" and explicit `null` is "unlink"; the two
@@ -482,11 +533,11 @@ export async function updateGame(ownedGameId: string, patch: GamePatch, sync: Sy
   try {
     await prisma.ownedGame.update({
       where: { id: ownedGameId },
-      data: { platform, quantity: patch.quantity, condition: patch.condition === undefined ? undefined : patch.condition || null, ...(link ?? {}) },
+      data: { platform, format, quantity: patch.quantity, condition: patch.condition === undefined ? undefined : patch.condition || null, ...(link ?? {}) },
     });
   } catch (e) {
     if ((e as { code?: string }).code === "P2002") {
-      throw new EnrichmentError("this title is already on the shelf for that platform — raise that copy's quantity and delete this row instead", 409);
+      throw new EnrichmentError("this title is already on the shelf for that platform and format — raise that copy's quantity and delete this row instead", 409);
     }
     throw e;
   }

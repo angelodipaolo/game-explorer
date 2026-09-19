@@ -1,5 +1,6 @@
 "use client";
 
+import { copiesShort } from "@/lib/formats";
 import Link from "next/link";
 import type { ShelfGame } from "@/lib/collection";
 import { cx } from "@/components/ui";
@@ -25,7 +26,11 @@ export function GameCard({ game, dim, priority }: { game: ShelfGame; dim?: boole
         ) : null}
         {game.copies.length > 1 || game.platform !== "nes" ? (
           <span className="absolute left-2 top-2 max-w-[calc(100%-1rem)] truncate rounded-md bg-bg/80 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-text backdrop-blur">
-            {game.copies.map((c) => c.platformLabel).join(" · ")}
+            {/* `copiesShort`, not a join over `platformLabel`: this chip lists
+                every copy, and once a console can hold two of them a cartridge
+                and a Switch Online copy of one game rendered "N64 · N64 · NSO"
+                (GAMEEXPLOR-0040). See src/lib/formats.ts. */}
+            {copiesShort(game.copies)}
           </span>
         ) : null}
       </div>
@@ -63,7 +68,7 @@ export function GameRow({ game, dim }: { game: ShelfGame; dim?: boolean }) {
           {game.genres.slice(0, 3).join(" · ") || "—"}
         </div>
       </div>
-      <div className="hidden w-28 shrink-0 truncate text-xs text-muted sm:block">{game.copies.map((c) => c.platformLabel).join(" · ")}{game.year ? ` · ${game.year}` : ""}</div>
+      <div className="hidden w-28 shrink-0 truncate text-xs text-muted sm:block">{copiesShort(game.copies)}{game.year ? ` · ${game.year}` : ""}</div>
       <div className="w-28 shrink-0 text-right text-xs sm:w-36">
         <PlayersLine players={game.players} brief />
         {dim ? <span className="ml-1 text-faint">?</span> : null}

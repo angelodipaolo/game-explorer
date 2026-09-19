@@ -136,7 +136,7 @@ describe("commitSession", () => {
     const s = await createSession({ label: "t", source: "agent", defaultPlatform: "nes", rows: [{ title: "Contra", quantity: 1 }, { title: "Roller Games", quantity: 1 }] }, { catalog: fakeCatalog() });
     const result = await commitSession(s.id, { force: true }, { catalog: fakeCatalog() });
     expect(result).toMatchObject({ created: 2, unlinked: 1, merged: 0, dropped: 0 });
-    const roller = await prisma.ownedGame.findUniqueOrThrow({ where: { normalizedTitle_platform: { normalizedTitle: "roller games", platform: "nes" } } });
+    const roller = await prisma.ownedGame.findUniqueOrThrow({ where: { normalizedTitle_platform_format: { normalizedTitle: "roller games", platform: "nes", format: "physical" } } });
     expect(roller.catalogGameId).toBeNull();
     expect(roller.importBatchId).toBe(result.batchId);
 
@@ -157,7 +157,7 @@ describe("commitSession", () => {
     expect(result).toMatchObject({ created: 1, merged: 1, dropped: 1, unlinked: 0 });
     expect(catalog.synced).toEqual([[1]]);
 
-    const contra = await prisma.ownedGame.findUniqueOrThrow({ where: { normalizedTitle_platform: { normalizedTitle: "contra", platform: "nes" } } });
+    const contra = await prisma.ownedGame.findUniqueOrThrow({ where: { normalizedTitle_platform_format: { normalizedTitle: "contra", platform: "nes", format: "physical" } } });
     expect(contra.quantity).toBe(3);
     expect(contra.catalogGameId).toBe(1);
     expect(contra.matchSource).toBe("auto");

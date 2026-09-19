@@ -25,7 +25,21 @@ model OwnedGame {
   /// Lower-cased, punctuation-stripped title used for dedupe.
   normalizedTitle String
   /// Canonical platform slug, e.g. "nes". See src/lib/platforms.ts.
+  ///
+  /// The *console the game is*, never the box it came in. A Switch Online
+  /// Ocarina of Time is `n64` here and `nso` in `format` below — see that
+  /// field for why the two are not one slug.
   platform        String
+  /// How this copy is had: `physical` | `nso`. See src/lib/formats.ts.
+  ///
+  /// Not a platform slug, because it is a property of the *copy* and not of
+  /// the game — the same axis as `completeness` and `condition` beside it.
+  /// Folding it into `platform` would fork the console vocabulary (an
+  /// `nso-n64` would collide with `n64` in `platformByIgdbId`, which is a
+  /// linear search on `igdbId`) and would put Ocarina of Time in the Switch
+  /// era, unlinked from the N64 catalog entry that carries its cover, its
+  /// year and its player data.
+  format          String  @default("physical")
   quantity        Int     @default(1)
   /// loose | cib | new | box-only | manual-only — free text from source data.
   completeness    String?
@@ -58,8 +72,13 @@ model OwnedGame {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([normalizedTitle, platform])
+  /// A physical cartridge and a Switch Online copy of one game are two rows:
+  /// they are played differently, one can lapse with a subscription, and each
+  /// carries its own runs, codes and bookmarks. `format` is therefore part of
+  /// the dedupe key, not merely a column on it (GAMEEXPLOR-0040).
+  @@unique([normalizedTitle, platform, format])
   @@index([platform])
+  @@index([format])
   @@index([catalogGameId])
   @@index([importBatchId])
 }
@@ -236,11 +255,15 @@ model ImportRow {
   session          ImportSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   /// Position in submission order.
   index            Int
-  /// Normalised input as JSON: {title, platform, quantity, completeness, condition, notes, igdbId?}
+  /// Normalised input as JSON: {title, platform, format, quantity, completeness, condition, notes, igdbId?}
   input            String
   title            String
   normalizedTitle  String
   platform         String
+  /// Resolved copy format, mirroring OwnedGame.format — a column and not just
+  /// a key in `input` because it is half of the dedupe key, and the in-session
+  /// duplicate check is rebuilt from these columns across batches.
+  format           String        @default("physical")
   quantity         Int           @default(1)
   /// JSON string[] of validation problems; empty means valid.
   problems         String        @default("[]")

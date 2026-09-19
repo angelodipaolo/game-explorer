@@ -36,7 +36,7 @@ function shelf(): ShelfGame[] {
         name: `Game ${n}`,
         platform,
         platformLabel,
-        copies: [{ ownedId: id, platform, platformLabel, quantity: 1 }],
+        copies: [{ ownedId: id, platform, platformLabel, platformShort: platformLabel, quantity: 1, format: "physical" as const }],
         quantity: 1,
         igdbId: n,
         cover: n % 17 === 0 ? null : `cover-${n}`,

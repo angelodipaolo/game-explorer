@@ -47,6 +47,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           index: r.index,
           title: r.title,
           platform: r.platform,
+          format: r.format,
           quantity: r.quantity,
           problems: JSON.parse(r.problems) as string[],
           dedupeKind: r.dedupeKind,

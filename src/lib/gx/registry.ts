@@ -196,6 +196,7 @@ export const COMMANDS: Command[] = [
     args: [positionalQuery("query", "q", "Title words, in any order: `sonic 2` finds \"Sonic the Hedgehog 2\". `sonic2` splits too, but a two-letter abbreviation like `t2` does not and will match nothing. A query with no letters or digits at all is a 400, not an empty list. Omit to list the shelf.")],
     flags: [
       q("platform", "string", "Platform slug or alias (`nes`, `Super Nintendo`). An unknown console is a 400, not an empty list.", { repeat: true }),
+      q("format", "string", "How the copy is had: `physical` or `nso` (also `Switch Online`, `cartridge`). Orthogonal to --platform, so `--platform n64 --format nso` is the Switch Online N64 games and `--platform n64` is both. An unknown format is a 400.", { repeat: true }),
       q("limit", "int", "Rows per page, 1–200 (default 50)."),
       q("cursor", "string", "`nextCursor` from the previous page, verbatim."),
     ],
@@ -214,17 +215,18 @@ export const COMMANDS: Command[] = [
   {
     group: "games",
     name: "update",
-    summary: "Correct what an import got wrong: platform, quantity, condition, or the catalog link.",
+    summary: "Correct what an import got wrong: platform, format, quantity, condition, or the catalog link.",
     route: "/api/games/[id]",
     method: "PATCH",
     args: [OWNED()],
     flags: [
       b("platform", "string", "Platform slug or alias to move the copy to."),
+      b("format", "string", "`physical` or `nso` — how the copy is had. This is how a copy the importer filed as a cartridge becomes a Switch Online one; the console in --platform does not change, because a Switch Online Ocarina of Time is still an N64 game."),
       b("quantity", "int", "How many copies of this exact thing are on the shelf (1–999)."),
       b("condition", "string", "Free text; an empty string clears it."),
       b("igdb-id", "json", "IGDB game id to re-link to — re-runs the catalog sync, art and all. `null` unlinks."),
     ],
-    detail: "There is no title field: a title is the shelf's dedupe key, so the honest fix for a wrong one is to import the right row and delete this one. A 409 means that title already exists on that platform — raise the other copy's quantity instead.",
+    detail: "There is no title field: a title is the shelf's dedupe key, so the honest fix for a wrong one is to import the right row and delete this one. A 409 means that title already exists on that platform *and format* — raise the other copy's quantity instead. A physical cart and a Switch Online copy of one game are two rows on purpose, so they never collide with each other.",
   },
   {
     group: "games",
@@ -857,7 +859,7 @@ export const COMMANDS: Command[] = [
       b("label", "string", 'What this import is: "shelf photo 2026-08-28".'),
       b("source", "string", "Where the rows came from.", { choices: ["agent", "csv", "migration"] }),
       b("default-platform", "string", "Platform for rows that do not name one."),
-      BODY('`{ "label": "…", "rows": [{ title, platform?, quantity?, completeness?, condition?, notes? }] }`. Rows can only be given this way.'),
+      BODY('`{ "label": "…", "rows": [{ title, platform?, format?, quantity?, completeness?, condition?, notes? }] }`. Rows can only be given this way. `format` is `physical` (the default) or `nso`.'),
     ],
   },
   {
@@ -885,7 +887,7 @@ export const COMMANDS: Command[] = [
     route: "/api/import/sessions/[id]/rows",
     method: "POST",
     args: [id("sessionId", "id", "The session id.")],
-    flags: [BODY('`{ "rows": [{ title, platform?, quantity?, completeness?, condition?, notes? }] }`.', { required: true }), b("default-platform", "string", "Platform for rows in this batch that do not name one.")],
+    flags: [BODY('`{ "rows": [{ title, platform?, format?, quantity?, completeness?, condition?, notes? }] }`. `format` is `physical` (the default) or `nso`; an unrecognised one holds the row as `invalid` rather than defaulting to a cartridge.', { required: true }), b("default-platform", "string", "Platform for rows in this batch that do not name one.")],
     detail: "Keep batches to about 25: IGDB is rate-limited to 4 requests a second, and a bigger batch just means a longer request.",
   },
   {

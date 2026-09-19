@@ -146,8 +146,13 @@ export function Flip({ games, viewer }: { games: ShelfGame[]; viewer: Viewer }) 
           </div>
           <div className="mt-5 w-full max-w-xl text-center sm:mt-0 sm:text-left">
             <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+              {/* Keyed on `ownedId`, not `platform`: since GAMEEXPLOR-0040 a
+                  console can hold two copies of one game — a cartridge and a
+                  Switch Online copy — and two badges keyed alike is a React
+                  collision, not a cosmetic issue. The long label here: this is
+                  a full-screen card read across a room. */}
               {game.copies.map((c) => (
-                <Badge key={c.platform}>{c.platformLabel}</Badge>
+                <Badge key={c.ownedId}>{c.platformLabel}</Badge>
               ))}
               {game.year ? <span className="text-sm text-muted">{game.year}</span> : null}
               {isMaybe ? <Badge tone="warn">no player data</Badge> : null}

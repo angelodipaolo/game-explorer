@@ -15,8 +15,8 @@ which is a work queue, not the collection.
 ```bash
 curl -s -H "Authorization: Bearer $GAME_EXPLORER_TOKEN" "$GAME_EXPLORER_URL/api/games?q=sonic"
 # → { "games": [ { "ownedGameId": "cm…", "igdbId": 1029, "name": "Sonic the Hedgehog 2",
-#                  "platform": "genesis", "platformLabel": "Genesis", "quantity": 1,
-#                  "coverImageId": "co1x2y", "firstReleaseYear": 1992 } ],
+#                  "platform": "genesis", "format": "physical", "platformLabel": "Genesis",
+#                  "quantity": 1, "coverImageId": "co1x2y", "firstReleaseYear": 1992 } ],
 #     "nextCursor": null }
 ```
 
@@ -32,6 +32,7 @@ are used for different things and asking twice is a round trip per game:
 | --- | --- |
 | `q` | title search. Every word must appear somewhere in the title, in any order, so `q=sonic 2` finds "Sonic the Hedgehog 2". Case and punctuation do not matter, and a run-together query is split at the digit: `sonic2` works too. A query with nothing matchable in it at all (`---`, or a title in a non-Latin script) is a `400`, not an empty page. |
 | `platform` | platform slug or alias, **repeatable**: `?platform=nes&platform=snes`. `?platform=Super%20Nintendo` resolves to the same thing. An unknown console is a `400`, not an empty list. |
+| `format` | `physical` or `nso`, **repeatable**, and orthogonal to `platform`. `?platform=n64` is every N64 game however it is had; `?platform=n64&format=nso` is the Switch Online ones; `?format=physical` is the whole physical shelf. An unknown format is a `400`, not an empty list. |
 | `limit` | default 50, max 200 |
 | `cursor` | pass back `nextCursor` verbatim for the next page; `null` means that was the last one |
 
@@ -46,7 +47,41 @@ thing `q` cannot do is split a run-together query with no digit in it
 (`ducktales` will not find "Duck Tales"); type the spaces.
 
 Two copies of one title on different platforms are **two rows**, each with its
-own `ownedGameId`, because everything you can do here happens to one copy.
+own `ownedGameId`, because everything you can do here happens to one copy. So
+are a cartridge and a Switch Online copy of one game on one console — see
+`format` below.
+
+### `format` — how the copy is had
+
+`platform` is the console the game **is**; `format` is how you have it.
+
+| value | means |
+| --- | --- |
+| `physical` | a cartridge, disc or card on the shelf. The default, and what every row meant before this field existed. |
+| `nso` | played through Nintendo Switch Online's emulated libraries. |
+
+A Switch Online *Ocarina of Time* is `{ "platform": "n64", "format": "nso" }`
+— **not** `platform: "switch"`, and not a platform slug of its own. The console
+stays `n64` because that is what the game is: the catalog link, the release
+year, the era filter, the series entry and IGDB's platform matching all read
+it. What changes is the label (`N64 · Switch Online` everywhere) and the shelf
+filter, where it is its own facet row so "my N64 shelf" never silently
+includes a game with no cartridge behind it.
+
+The unique key is `(title, platform, format)`, so one game can be on the shelf
+as both a cartridge and a subscription copy. They are two rows with their own
+runs, codes, bookmarks and maps — which is right: you play them differently,
+and only one of them survives a lapsed subscription.
+
+Free text resolves (`nso`, `Switch Online`, `Nintendo Switch Online`,
+`Virtual Console`, `cartridge`, `disc`, `physical`). **An unrecognised value is
+refused, never defaulted** — filing a subscription game on the shelf as a
+cartridge is the exact claim this field exists to stop the shelf making.
+
+```bash
+gx games search "ocarina" --format nso --json
+gx games update <ownedGameId> --format nso     # a copy the importer filed as a cartridge
+```
 
 ### Look before you write
 
@@ -68,7 +103,7 @@ condition, or the catalog game it matched.
 ```bash
 curl -s -H "Authorization: Bearer $GAME_EXPLORER_TOKEN" -X PATCH "$GAME_EXPLORER_URL/api/games/<ownedGameId>" \
   -H 'content-type: application/json' \
-  -d '{ "platform": "snes", "quantity": 2, "condition": "good" }'
+  -d '{ "platform": "snes", "format": "physical", "quantity": 2, "condition": "good" }'
 
 # Re-link a mismatched game. This re-runs the catalog sync, exactly as import
 # does, so the new link comes with its summary, art and player data.
@@ -79,8 +114,10 @@ curl -s -H "Authorization: Bearer $GAME_EXPLORER_TOKEN" -X PATCH "$GAME_EXPLORER
 
 - There is **no title field**. Changing a title changes the shelf's dedupe key;
   the honest fix is to import the right row and delete the wrong one.
-- `409` means that title is already on the shelf for that platform. That is a
-  merge, not an edit: raise the other copy's `quantity` and delete this row.
+- `409` means that title is already on the shelf for that platform **and
+  format**. That is a merge, not an edit: raise the other copy's `quantity` and
+  delete this row. A cartridge and a Switch Online copy never collide with each
+  other — that is the point of the third column.
 - `422` means IGDB has no game of that id that this app catalogs (DLC,
   expansions, packs and romhacks are filtered out). `502` means IGDB could not
   be reached. In both cases **nothing was changed** — the old link stands.
@@ -125,7 +162,7 @@ transaction. You own parsing, normalizing, and judgment on the rows it holds.
 Turn whatever you were given into rows of:
 
 ```json
-{ "title": "Duck Tales", "platform": "NES", "quantity": 1, "completeness": "cib", "condition": "good", "notes": null }
+{ "title": "Duck Tales", "platform": "NES", "format": "physical", "quantity": 1, "completeness": "cib", "condition": "good", "notes": null }
 ```
 
 - `title` is required. Keep the shelf's spelling; the API normalises.
@@ -135,6 +172,11 @@ Turn whatever you were given into rows of:
   (see `src/lib/platforms.ts`). Unknown platforms are held as `invalid`.
 - A platform written **into the title** (`Joe and Mac Super Nintendo`) should be
   peeled off into `platform`.
+- `format` is optional and defaults to `physical`. Send `"nso"` for a game
+  played through Nintendo Switch Online, and keep `platform` as the original
+  console (`{ "title": "Ocarina of Time", "platform": "N64", "format": "nso" }`).
+  A value that does not resolve holds the row as `invalid` rather than quietly
+  importing it as a cartridge.
 - Bracketed tags stay in the title — `Pac-Man [Tengen]` — the matcher strips
   them for scoring and keeps them for the shelf.
 - Do **not** add up duplicates yourself unless the source clearly means copies.

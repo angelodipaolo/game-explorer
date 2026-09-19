@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Badge, Button, Card, cx } from "@/components/ui";
 import { cachedImageUrl } from "@/lib/images/sizes";
-import { platformLabel, resolvePlatform } from "@/lib/platforms";
+import { resolvePlatform } from "@/lib/platforms";
+import { copyLabel } from "@/lib/formats";
 
 type Candidate = { igdbId: number; name: string; confidence: number; reason: string; firstReleaseYear: number | null; platformNames: string[]; coverImageId: string | null; onPlatform: boolean };
 export type ReviewRow = {
@@ -12,6 +13,7 @@ export type ReviewRow = {
   index: number;
   title: string;
   platform: string;
+  format: string;
   quantity: number;
   problems: string[];
   dedupeKind: string;
@@ -121,7 +123,7 @@ export function ReviewTable({ session, rows }: { session: { id: string; status: 
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold">{row.title}</span>
-                      <Badge>{platformLabel(row.platform)}</Badge>
+                      <Badge>{copyLabel(row.platform, row.format)}</Badge>
                       {row.quantity > 1 ? <Badge>×{row.quantity}</Badge> : null}
                       <Badge tone={decisionTone[row.decision]}>{row.decision}</Badge>
                       {row.holdReason ? <span className="text-xs text-warn">{holdLabel[row.holdReason] ?? row.holdReason}</span> : null}

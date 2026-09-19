@@ -8,6 +8,13 @@ import type { ImportRowInput } from "./schema";
 const HEADER_ALIASES: Record<keyof ImportRowInput, string[]> = {
   title: ["title", "name", "game", "game title", "item", "product"],
   platform: ["platform", "system", "console", "format"],
+  // **Not "format"** — that header is taken, above, and has meant the platform
+  // in every collection export this app has ever read ("Format: SNES").
+  // Quietly reassigning it the day OwnedGame.format arrived would have
+  // silently re-imported an entire spreadsheet's platforms as junk formats.
+  // The new field gets headers that can only mean the new thing
+  // (GAMEEXPLOR-0040).
+  format: ["copy format", "how owned", "ownership", "owned as", "physical or digital"],
   quantity: ["quantity", "qty", "count", "copies", "owned"],
   completeness: ["completeness", "complete", "contents", "cib"],
   condition: ["condition", "grade", "condition grade"],

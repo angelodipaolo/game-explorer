@@ -88,6 +88,7 @@ reuses the one on port 3000.
 | `src/lib/home.ts` | Home's rows: a pool of candidate filters (tag×platform, tag, players, era, platform, never-played, series), a fixed 6–8 drawn per day by `daySeed`, quality-gated. Pure — components stay thin. |
 | `src/lib/filters.ts` | URL ⇄ filter state; three-valued verdicts (yes / no / unknown). `play` is the one two-valued filter — it reads your own log, not IGDB, so "never played" is a fact and not a gap. |
 | `src/lib/platforms.ts` | Platform slugs, aliases, IGDB ids. Add new consoles here. |
+| `src/lib/formats.ts` | **How a copy is had** — `physical` \| `nso` — and the one place a copy's platform becomes words. `copyLabel` ("N64 · Switch Online"), `copyShort` ("N64 · NSO") for chips, `copyKey` (`n64` / `n64.nso`) for the shelf filter's facet rows. Nothing that renders a copy's platform may spell its own string. |
 | `src/app/` | `/` home (carousels, tonight's picks, what you're playing), `/shelf` the grid + filters, `/flip` room mode, `/game/[id]`, `/playing` (in progress + up next), `/import`, `/api/import/*`, `/api/enrichment/*`, `/api/games/[id]/facts`, `/api/codes/*`, `/game/[id]/map`, `/api/games/[id]/maps`, `/api/maps/*`, `/api/games/[id]/sessions`, `/api/sessions/*`, `/api/queue*`, `/api/games/[id]/journal`, `/api/journal/*`, `/api/games/[id]/bookmarks`, `/api/bookmarks/*`, `/game/[id]/manual`, `/api/games/[id]/manuals`, `/api/manuals/*`, `/api/manual-pages/*`, `/series`, `/series/[slug]` (owned by default, `?missing=1` reveals the rest), `/series/new`, `/api/series/*`, `/api/series-entries/*`, `/settings` (per-device preferences), `/api/games/[id]/music` (+ `/all`, owner-only), `/api/music/[trackId]`, `/api/music/[trackId]/audio`. |
 | `src/components/shelf/` | Toolbar, presets, genre row, filter sheet, cards, `use-filters.ts`. |
 | `src/components/game/play-history.tsx`, `journal.tsx` | The two write surfaces on the game page: runs (start / finish / past runs / queue) and the journal feed with its client-side photo downscale. |
@@ -110,7 +111,7 @@ duplicated and left to rot.
 
 | Data | Prisma model | Routes | Skill reference | Agent write path |
 | --- | --- | --- | --- | --- |
-| Games (owned copies) | `OwnedGame`, `CatalogGame` | `GET games` · `GET/PATCH/DELETE games/:id` | `games.md` | yes |
+| Games (owned copies) | `OwnedGame`, `CatalogGame` | `GET games` (`?platform=`, `?format=`) · `GET/PATCH/DELETE games/:id` | `games.md` | yes |
 | Facts | `GameFact` | `GET/PUT games/:id/facts` | `facts.md` | yes — never overwrites a `manual` value |
 | Tags | `GameTag` | `GET/PUT/DELETE games/:id/tags` · `GET tags` | `tags.md` | yes — manual beats agent; IGDB tags hide, never delete |
 | Codes | `GameCode` | `GET/POST games/:id/codes` · `PATCH/DELETE games/:id/codes/:codeId` · `POST codes` · `GET codes/gaps` | `codes.md` | yes |
@@ -190,6 +191,18 @@ their shelf, it belongs to the mini and to this skill.
   pixels. Owner-only *pages* (`/import/*`, `/series/new`) redirect to `/login`;
   every write control in the UI renders only when the server-derived `canEdit`
   says so (`src/lib/viewer.ts`).
+- **`platform` is the console a game *is*; `format` is how you have it.** A
+  Switch Online Ocarina of Time is `{ platform: "n64", format: "nso" }`, never
+  a `switch` copy and never an `nso-n64` slug (GAMEEXPLOR-0040). The console
+  has to stay `n64` because the catalog link, the release year, the era filter,
+  the series entry and IGDB's platform matching all read it; a second slug
+  would also shadow `n64` in `platformByIgdbId`, which is a linear search on
+  `igdbId`. The unique key is `(normalizedTitle, platform, format)`, so one
+  game can sit on the shelf as both a cartridge and a subscription copy — two
+  rows, each with its own runs, codes and bookmarks, because only one of them
+  survives a lapsed subscription. An unrecognised format is **refused, never
+  defaulted**: filing a subscription game as a cartridge is the one claim this
+  column exists to stop the shelf making.
 - **Player labelling lives in `src/lib/players.ts`, and nowhere else.** Cards,
   flip, the filter sheet, the home rows and the game page all take their words
   from it, so one game is described the same way everywhere. The filter

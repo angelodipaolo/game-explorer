@@ -51,9 +51,9 @@ const message = async (fn: () => Promise<unknown>) => {
 const list = (q: Record<string, unknown> = {}) => listGames(listGamesSchema.parse(q));
 const names = async (q: Record<string, unknown> = {}) => (await list(q)).games.map((g) => g.name);
 
-const own = (title: string, platform: string, extra: { igdbId?: number; quantity?: number } = {}) =>
+const own = (title: string, platform: string, extra: { igdbId?: number; quantity?: number; format?: string } = {}) =>
   prisma.ownedGame.create({
-    data: { title, normalizedTitle: normalizeTitle(title), platform, quantity: extra.quantity ?? 1, catalogGameId: extra.igdbId ?? null },
+    data: { title, normalizedTitle: normalizeTitle(title), platform, format: extra.format ?? "physical", quantity: extra.quantity ?? 1, catalogGameId: extra.igdbId ?? null },
   });
 
 const catalog = (igdbId: number, name: string, opts: { cover?: string; year?: number } = {}) =>
@@ -156,6 +156,7 @@ describe("listGames", () => {
       igdbId: 2,
       name: "Sonic the Hedgehog 2",
       platform: "genesis",
+      format: "physical",
       platformLabel: "Genesis",
       quantity: 2,
       coverImageId: "co2",
@@ -367,5 +368,70 @@ describe("deleteGame", () => {
 
   it("404s on an id that is not on the shelf", async () => {
     expect(await status(() => deleteGame("nope"))).toBe(404);
+  });
+});
+
+/**
+ * The copy format (GAMEEXPLOR-0040). These assertions are about one claim: a
+ * Switch Online game must never be indistinguishable from a cartridge, in the
+ * label an agent reads back or in the rows a platform query returns.
+ */
+describe("format", () => {
+  beforeEach(async () => {
+    await prisma.ownedGame.deleteMany();
+    await own("Ocarina of Time", "n64", { format: "nso" });
+    await own("GoldenEye 007", "n64");
+  });
+
+  const list = async (q: Record<string, string | string[]>) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) for (const one of Array.isArray(v) ? v : [v]) params.append(k, one);
+    return listGames(parseListQuery(params));
+  };
+  const names = async (q: Record<string, string | string[]>) => (await list(q)).games.map((g) => g.name).sort();
+
+  it("keeps the console in platform and says how the copy is had beside it", async () => {
+    const [oot] = (await list({ q: "ocarina" })).games;
+    // The console is n64, not switch: the catalog link, the year, the era
+    // filter and IGDB's platform matching all depend on it.
+    expect(oot).toMatchObject({ platform: "n64", format: "nso", platformLabel: "N64 · Switch Online" });
+  });
+
+  it("returns both copies for the console and narrows with format", async () => {
+    // "What N64 games do I own" means both — an agent asking about the console
+    // is asking about the console.
+    expect(await names({ platform: "n64" })).toEqual(["GoldenEye 007", "Ocarina of Time"]);
+    expect(await names({ platform: "n64", format: "nso" })).toEqual(["Ocarina of Time"]);
+    expect(await names({ platform: "n64", format: "physical" })).toEqual(["GoldenEye 007"]);
+    expect(await names({ format: "nso" })).toEqual(["Ocarina of Time"]);
+  });
+
+  it("takes the spellings a person writes for the format", async () => {
+    expect(await names({ format: "Switch Online" })).toEqual(["Ocarina of Time"]);
+    expect(await names({ format: "cartridge" })).toEqual(["GoldenEye 007"]);
+  });
+
+  it("refuses a format it does not know rather than returning an empty page", async () => {
+    // "You own no Steam games" and "I have never heard of steam" are
+    // indistinguishable in a result set, and only one is worth retrying.
+    expect(await status(() => list({ format: "steam" }))).toBe(400);
+  });
+
+  it("lets a copy filed as a cartridge be corrected to Switch Online", async () => {
+    const [goldeneye] = (await list({ q: "goldeneye" })).games;
+    const after = await updateGame(goldeneye.ownedGameId, { format: "nso" });
+    expect(after).toMatchObject({ platform: "n64", format: "nso", platformLabel: "N64 · Switch Online" });
+  });
+
+  it("refuses a format it does not know on a correction too", async () => {
+    const [goldeneye] = (await list({ q: "goldeneye" })).games;
+    expect(await status(() => updateGame(goldeneye.ownedGameId, { format: "steam" }))).toBe(400);
+  });
+
+  it("lets one game sit on the shelf as both a cartridge and a subscription", async () => {
+    // The whole reason `format` is in the unique key. These are two rows with
+    // their own runs, codes and bookmarks — not one row with a quantity of 2.
+    await own("GoldenEye 007", "n64", { format: "nso" });
+    expect((await list({ q: "goldeneye" })).games.map((g) => g.format).sort()).toEqual(["nso", "physical"]);
   });
 });

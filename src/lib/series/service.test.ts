@@ -225,7 +225,7 @@ describe("the shelf game behind an entry", () => {
     expect(e.ownedId).toBe(nes.id);
     // The real owned row, not a synthesis: its id is the copy the card links to.
     expect(e.game.id).toBe(nes.id);
-    expect(e.game.copies).toEqual([{ ownedId: nes.id, platform: "nes", platformLabel: "NES", quantity: 1 }]);
+    expect(e.game.copies).toEqual([{ ownedId: nes.id, platform: "nes", format: "physical", platformLabel: "NES", quantity: 1, platformShort: "NES" }]);
     expect(e.game.tags.map((t) => t.tag)).toEqual(["Shooter"]);
     expect(e.game.play.status).toBe("playing");
   });
@@ -237,9 +237,11 @@ describe("the shelf game behind an entry", () => {
     expect(e.ownedId).toBeNull();
     // Released on, not owned on: the platform filter means both on this page.
     // Unknown platforms drop out, and the rest are era-ordered like groupShelf's.
+    // `format` is the default here and means nothing: there is no copy, so
+    // there is nothing whose format could differ (see series/service.ts).
     expect(e.game.copies).toEqual([
-      { ownedId: "", platform: "nes", platformLabel: "NES", quantity: 0 },
-      { ownedId: "", platform: "snes", platformLabel: "SNES", quantity: 0 },
+      { ownedId: "", platform: "nes", format: "physical", platformLabel: "NES", quantity: 0, platformShort: "NES" },
+      { ownedId: "", platform: "snes", format: "physical", platformLabel: "SNES", quantity: 0, platformShort: "SNES" },
     ]);
     // Nothing is owned, so nothing was played and there is no copy to link to.
     expect(e.game.quantity).toBe(0);

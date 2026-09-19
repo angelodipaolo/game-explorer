@@ -8,6 +8,7 @@ import { groupShelf, loadOwnedRows, profileToShelfPlayers, type ShelfGame } from
 import { CATALOG_PLAYER_COLUMNS, catalogPlayerData, resolvePlayerProfile } from "@/lib/facts";
 import { matchSimilarToOwned } from "@/lib/owned-match";
 import { platformBySlug, platformLabel, resolvePlatform } from "@/lib/platforms";
+import { DEFAULT_FORMAT } from "@/lib/formats";
 import { playStateFor } from "@/lib/play/service";
 import { resolveTags } from "@/lib/tags";
 import { MAX_BLURB, MAX_ENTRIES_PER_SERIES, groupBySection, newSinceLastPrune, uniqueSlug } from "./shape";
@@ -327,7 +328,10 @@ function catalogShelfGame(entry: SeriesEntryBase, c: CatalogGameRow | undefined)
   // A platform this app has never heard of simply drops out.
   const copies = [...new Set(c ? arr(c.platformNames).map((n) => resolvePlatform(n)?.slug).filter((x): x is string => !!x) : [])]
     .sort((a, b) => (platformBySlug(a)?.year ?? 9999) - (platformBySlug(b)?.year ?? 9999))
-    .map((slug) => ({ ownedId: "", platform: slug, platformLabel: platformLabel(slug), quantity: 0 }));
+    // `DEFAULT_FORMAT` is a placeholder, not a claim: these are catalog
+    // platforms for a game the owner may not have at all (`ownedId: ""`,
+    // `quantity: 0`), so there is no copy whose format could be anything else.
+    .map((slug) => ({ ownedId: "", platform: slug, format: DEFAULT_FORMAT, platformLabel: platformLabel(slug), platformShort: platformLabel(slug), quantity: 0 }));
   return {
     id: entry.id,
     title: entry.name,

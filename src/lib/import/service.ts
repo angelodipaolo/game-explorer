@@ -4,6 +4,7 @@ import { decide } from "@/lib/catalog";
 import { normalizeTitle } from "@/lib/catalog/normalize";
 import { prisma } from "@/lib/db";
 import { resolvePlatform } from "@/lib/platforms";
+import { DEFAULT_FORMAT, resolveFormat, type Format } from "@/lib/formats";
 import type { CreateSessionInput, DecideRowInput, ImportRowInput } from "./schema";
 
 /**
@@ -41,6 +42,7 @@ type Prepared = {
   title: string;
   normalizedTitle: string;
   platform: string;
+  format: Format;
   quantity: number;
   problems: string[];
 };
@@ -51,11 +53,20 @@ function prepare(input: ImportRowInput, defaultPlatform: string | null): Prepare
   const wanted = input.platform?.trim() || defaultPlatform || "";
   const platform = resolvePlatform(wanted);
   if (!platform) problems.push(wanted ? `unknown platform "${wanted}"` : "no platform given and no default");
+  // An unrecognised format is a *problem*, never a silent fall back to
+  // physical: quietly filing a Switch Online game on the shelf as a cartridge
+  // is precisely the claim this column exists to stop the shelf making
+  // (GAMEEXPLOR-0040). Absent is different from wrong — a row that says
+  // nothing is a cartridge, which is what every row was before this existed.
+  const wantedFormat = input.format?.trim() ?? "";
+  const format = wantedFormat ? resolveFormat(wantedFormat) : DEFAULT_FORMAT;
+  if (!format) problems.push(`unknown format "${wantedFormat}"`);
   return {
     input,
     title,
     normalizedTitle: normalizeTitle(title),
     platform: platform?.slug ?? (wanted ? normalizeTitle(wanted).replace(/\s/g, "-") : "unknown"),
+    format: format ?? DEFAULT_FORMAT,
     quantity: input.quantity ?? 1,
     problems,
   };
@@ -90,13 +101,13 @@ export async function addRows(sessionId: string, inputs: ImportRowInput[], defau
 
   const existingRows = session.rows;
   let index = existingRows.length ? Math.max(...existingRows.map((r) => r.index)) + 1 : 0;
-  const seen = new Map<string, string>(); // normalizedTitle|platform -> row id, within session
-  for (const r of existingRows) if (r.decision !== "dropped") seen.set(`${r.normalizedTitle}|${r.platform}`, r.id);
+  const seen = new Map<string, string>(); // normalizedTitle|platform|format -> row id, within session
+  for (const r of existingRows) if (r.decision !== "dropped") seen.set(`${r.normalizedTitle}|${r.platform}|${r.format}`, r.id);
 
   const created: ImportRow[] = [];
   for (const input of inputs) {
     const p = prepare(input, defaultPlatform);
-    const key = `${p.normalizedTitle}|${p.platform}`;
+    const key = `${p.normalizedTitle}|${p.platform}|${p.format}`;
     const data: Prisma.ImportRowUncheckedCreateInput = {
       sessionId,
       index: index++,
@@ -104,6 +115,7 @@ export async function addRows(sessionId: string, inputs: ImportRowInput[], defau
       title: p.title,
       normalizedTitle: p.normalizedTitle,
       platform: p.platform,
+      format: p.format,
       quantity: p.quantity,
       problems: JSON.stringify(p.problems),
       decision: "review",
@@ -118,7 +130,7 @@ export async function addRows(sessionId: string, inputs: ImportRowInput[], defau
       data.decision = "merge";
       data.decidedBy = "api";
     } else {
-      const existing = await prisma.ownedGame.findUnique({ where: { normalizedTitle_platform: { normalizedTitle: p.normalizedTitle, platform: p.platform } } });
+      const existing = await prisma.ownedGame.findUnique({ where: { normalizedTitle_platform_format: { normalizedTitle: p.normalizedTitle, platform: p.platform, format: p.format } } });
       if (existing) {
         data.dedupeKind = "existing";
         data.dedupeTargetId = existing.id;
@@ -254,6 +266,7 @@ export async function commitSession(sessionId: string, opts: { force?: boolean }
           title: r.title,
           normalizedTitle: r.normalizedTitle,
           platform: r.platform,
+          format: r.format,
           quantity,
           completeness: (JSON.parse(r.input) as ImportRowInput).completeness ?? null,
           condition: (JSON.parse(r.input) as ImportRowInput).condition ?? null,

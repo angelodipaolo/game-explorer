@@ -30,17 +30,30 @@ export function ThisCopy({ name, copies }: { name: string; copies: CopyDetail[] 
               {c.condition ? ` · condition ${c.condition}` : ""}
             </div>
             {c.notes ? <p className="mt-1 text-sm text-muted">&ldquo;{c.notes}&rdquo;</p> : null}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <OutboundLink href={buildPriceChartingSearchUrl(name, c.platformLabel)} label={`PriceCharting — ${c.platformLabel}`}>
-                PriceCharting
-              </OutboundLink>
-              <OutboundLink href={buildEbaySearchUrl(name, c.platformLabel)} label={`eBay — ${c.platformLabel}`}>
-                eBay
-              </OutboundLink>
-              <OutboundLink href={buildEbaySoldSearchUrl(name, c.platformLabel)} label={`eBay sold — ${c.platformLabel}`}>
-                eBay sold
-              </OutboundLink>
-            </div>
+            {/* No price links on a Switch Online copy (GAMEEXPLOR-0040).
+                There is nothing to look up: you cannot buy or sell it, it has
+                no condition and no completeness, and it stops being yours when
+                the subscription lapses. Sending the *console* name to
+                PriceCharting instead would be worse than useless — it would
+                quote the cartridge, which is a price for a thing this row
+                explicitly says you do not have. */}
+            {c.format === "nso" ? (
+              <p className="mt-2 text-sm text-muted" data-testid="no-price-links">
+                Played through Nintendo Switch Online — nothing to look up, and nothing to sell.
+              </p>
+            ) : (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <OutboundLink href={buildPriceChartingSearchUrl(name, c.platformLabel)} label={`PriceCharting — ${c.platformLabel}`}>
+                  PriceCharting
+                </OutboundLink>
+                <OutboundLink href={buildEbaySearchUrl(name, c.platformLabel)} label={`eBay — ${c.platformLabel}`}>
+                  eBay
+                </OutboundLink>
+                <OutboundLink href={buildEbaySoldSearchUrl(name, c.platformLabel)} label={`eBay sold — ${c.platformLabel}`}>
+                  eBay sold
+                </OutboundLink>
+              </div>
+            )}
             <p className="mt-2 text-xs text-faint">
               {c.igdbId ? (
                 <>
