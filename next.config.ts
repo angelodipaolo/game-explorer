@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Nothing here uses next/image, and its optimizer is an endpoint that decodes
+  // pictures on request. Off, as well as gated in src/proxy.ts.
+  images: { unoptimized: true },
+  poweredByHeader: false,
   experimental: {
     /**
      * Every request in this app passes through `src/proxy.ts`, so Next buffers
