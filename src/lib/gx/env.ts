@@ -126,7 +126,7 @@ export function resolveTarget(env: Record<string, string | undefined>, options: 
   try {
     url = new URL(rawUrl);
   } catch {
-    throw new UsageError(`${URL_VAR} is not a URL: ${JSON.stringify(rawUrl)}. It should look like http://cids-Mac-mini.local:3000`);
+    throw new UsageError(`${URL_VAR} is not a URL: ${JSON.stringify(rawUrl)}. It should look like https://games.angelodipaolo.com`);
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new UsageError(`${URL_VAR} must be an http:// or https:// address, not ${url.protocol}//`);

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { allowLogin, clearLogin } from "@/lib/login-limit";
 import { LOGIN_ERRORS, SESSION_MAX_AGE, authMode, checkOwnerPassword, isSecureRequest, safeNext, sessionCookieName, signSession, type LoginErrorCode } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -14,9 +15,7 @@ export const dynamic = "force-dynamic";
  *   JSON blob.
  * - a **JSON post** answers with JSON, for curl, tests and a future iOS client.
  *
- * There is no lockout and no rate limit: one password, a family-sized audience,
- * and Cloudflare in front. Adding a counter here would mostly be a way to lock
- * the owner out from their own phone.
+ * Attempts are limited per address; see src/lib/login-limit.ts.
  */
 export async function POST(request: Request) {
   const wantsJson = (request.headers.get("content-type") ?? "").includes("application/json");
@@ -35,9 +34,13 @@ export async function POST(request: Request) {
   if (authMode() !== "enforced") {
     return refuse(wantsJson, next, 503, "not-configured");
   }
+  if (!allowLogin(request.headers)) {
+    return refuse(wantsJson, next, 429, "too-many");
+  }
   if (!checkOwnerPassword(password)) {
     return refuse(wantsJson, next, 401, "wrong-password");
   }
+  clearLogin(request.headers);
 
   const value = await signSession(Date.now() + SESSION_MAX_AGE * 1000);
   const secure = isSecureRequest(request);

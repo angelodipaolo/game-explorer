@@ -19,7 +19,8 @@ precedence and the transaction; you own research, judgement, and citations.
 
 ## Access
 
-`npm run gx -- <args>` is the front door. It ships in this repo, wraps the REST
+`gx <args>` is the front door, installed as a command on the mini. Anywhere
+else, use `npm run gx -- <args>` from this repo. It wraps the REST
 API, and puts the guardrails in code instead of in prose you have to remember.
 
 ```bash
@@ -48,12 +49,11 @@ as `curl` invocations, because those are the payloads `gx` sends.
 A server must be reachable, and every call is authenticated:
 
 - `GAME_EXPLORER_URL` — **which collection you are writing to.** There is no
-  default. The real collection lives on the Mac mini
-  (`http://cids-Mac-mini.local:3000` on the wifi,
-  `https://games.angelodipaolo.com` through the tunnel) and that is what "add
+  default. The real collection is at
+  `https://games.angelodipaolo.com`, on the wifi and off it, and that is what "add
   this to my collection" always means. `http://localhost:3000` is a throwaway
   dev database: a write there looks like it succeeded and changes nothing the
-  owner will ever see. **If `GAME_EXPLORER_URL` is unset, stop and ask which
+  owner will ever see. **If `gx` says it is unset (it also reads `~/.config/game-explorer/config.json`), stop and ask which
   server** — never guess, and never fall back to localhost just because a dev
   server happens to answer on it.
 - `GAME_EXPLORER_TOKEN` — one of the API tokens from the server's `.env`

@@ -309,6 +309,7 @@ export function isSecureRequest(request: Request): boolean {
  */
 export const LOGIN_ERRORS = {
   "wrong-password": "wrong password",
+  "too-many": "too many tries — wait 15 minutes",
   "not-configured": "auth is not configured on this server",
 } as const;
 

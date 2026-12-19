@@ -1,0 +1,31 @@
+{
+  "slug": "game-explorer",
+  "host": "games.angelodipaolo.com",
+  "port": 3000,
+  "install": "npm ci && npx prisma generate",
+  "build": "npm run build",
+  "migrate": "npx prisma migrate deploy",
+  "start": [
+    "node_modules/next/dist/bin/next",
+    "start",
+    "-H",
+    "127.0.0.1",
+    "-p",
+    "{port}"
+  ],
+  "env": {
+    "DATABASE_URL": "file:{data}/games.db",
+    "JOURNAL_DIR": "{data}/journal",
+    "MANUALS_DIR": "{data}/manuals",
+    "MAPS_DIR": "{data}/maps",
+    "MUSIC_DIR": "{data}/music",
+    "IMAGE_CACHE_DIR": "{data}/cache/igdb-images"
+  },
+  "health": "/",
+  "private": "/api/tags",
+  "skills": [
+    ".claude/skills/curate-collection"
+  ],
+  "cli": "bin/gx",
+  "cliName": "gx"
+}

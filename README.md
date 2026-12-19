@@ -16,12 +16,8 @@ npm run db:restore
 npm run dev
 ```
 
-The dev server binds to `0.0.0.0`, so anything on the same wifi can open it.
-Find your machine's LAN address and share it:
-
-```bash
-ipconfig getifaddr en0    # macOS — e.g. 192.168.1.42
-```
+The dev server has no login, so it answers only on this machine. To try a build
+on a phone, push it: the live site is the one phones use.
 
 Then open `http://192.168.1.42:3000` on a phone. No login. Add it to the home
 screen for a full-screen app.

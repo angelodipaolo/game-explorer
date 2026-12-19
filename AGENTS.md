@@ -8,14 +8,14 @@ Prisma 6 on SQLite, Zod 4. Tests: Vitest (unit/integration) and Playwright (e2e)
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Dev server, bound to `0.0.0.0` so phones on the LAN can reach it |
+| `npm run dev` | Dev server, on this machine only |
 | `npm run check` | Lint, typecheck, unit tests, build — the gate before any commit |
 | `npm run test` / `npm run test:e2e` | Vitest / Playwright |
 | `npm run db:migrate` | Apply Prisma migrations to `prisma/dev.db` |
 | `npm run db:restore` | Rebuild `prisma/dev.db` from the committed snapshot in `data/` |
 | `npm run db:snapshot` | Export the current database to `data/` so it ships with the repo |
 | `npm run backup` | One restorable archive of `prisma/dev.db` + `data/` in `backups/` (`-- --out <dir>` to put it elsewhere) |
-| `scripts/deploy.sh` | On the mini: pull, install, back up, migrate, build, restart the LaunchAgent |
+| `mini deploy game-explorer` | On the mini: ship `main` now (`ops/README.md`) |
 
 ## Architecture constraints (decided — do not re-propose)
 

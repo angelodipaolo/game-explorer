@@ -112,8 +112,12 @@ function isPublicApi(pathname: string, method: string): boolean {
 }
 
 async function gate(request: NextRequest, pathname: string): Promise<NextResponse> {
+  if (isCrossOriginWrite(request)) return NextResponse.json({ error: "Cross-origin writes are not allowed", code: "cross_origin" }, { status: 403 });
   const isApi = pathname.startsWith("/api/");
   const ownerPage = isOwnerPage(pathname);
+  // Nothing here uses Next's image optimizer, which decodes pictures on demand
+  // for whoever asks, so the public does not get it.
+  if (pathname === "/_next/image" && !(await isOwnerRequest(request))) return new NextResponse(null, { status: 404 });
   if (!isApi && !ownerPage) return NextResponse.next();
   if (isApi && isPublicApi(pathname, request.method)) return NextResponse.next();
   if (await isOwnerRequest(request)) return NextResponse.next();
@@ -133,14 +137,44 @@ async function gate(request: NextRequest, pathname: string): Promise<NextRespons
   return NextResponse.redirect(url);
 }
 
+/**
+ * Sent on every response. Inline scripts stay allowed because Next.js streams
+ * its page data in them; everything else is same-origin, so a planted script
+ * could not send anything out. Left off in development, where Next needs eval.
+ */
+const SECURITY_HEADERS: Record<string, string> = {
+  "X-Robots-Tag": "noindex, nofollow",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "same-origin",
+  "Strict-Transport-Security": "max-age=31536000",
+  ...(process.env.NODE_ENV === "development"
+    ? {}
+    : {
+        "Content-Security-Policy":
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      }),
+};
+
+/**
+ * True for a write a browser sent from some other origin. SameSite=Lax counts
+ * every *.angelodipaolo.com app as the same site, so without this a hole in one
+ * app could write to this one with the owner's cookie. Agents and scripts send
+ * no such header and are unaffected.
+ */
+function isCrossOriginWrite(request: NextRequest): boolean {
+  const from = request.headers.get("sec-fetch-site");
+  return !["GET", "HEAD", "OPTIONS"].includes(request.method) && from !== null && from !== "same-origin" && from !== "none";
+}
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const response = await gate(request, request.nextUrl.pathname);
-  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
   return response;
 }
 
 export const config = {
   // Everything except build output, so the `noindex` header rides on every
   // page and API response rather than only the guarded ones.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|favicon.ico).*)"],
 };

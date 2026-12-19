@@ -3,7 +3,7 @@
 A local-first web app for a physical game collection: browse it as cover
 art, narrow it to "2 of us, co-op, NES", flip through the matches across a
 room, open a game and decide. It runs on the owner's Mac mini and is reached
-from phones on the wifi and, through a Cloudflare Tunnel, from anywhere:
+from anywhere through a Cloudflare Tunnel:
 public read, owner write, one password and no accounts (GAMEEXPLOR-0002).
 
 ## Where the collection lives — read this before writing any data
@@ -51,7 +51,7 @@ npm run test:e2e       # Playwright, desktop + phone; reuses a running dev serve
 npm run db:restore     # rebuild the local dev prisma/dev.db from data/snapshot.json
 npm run db:snapshot    # export the local dev DB to data/snapshot.json
 npm run catalog:sync   # refresh every linked catalog entry from IGDB
-scripts/deploy.sh      # on the Mac mini only: pull → build → restart the service (ops/README.md)
+mini deploy game-explorer   # on the Mac mini only: ship main now (ops/README.md)
 npm run backup         # one tar.gz of prisma/dev.db + data/ into backups/ (-- --out <dir>)
 npm run images:warm    # pre-fill .cache/igdb-images with every cover + screenshot
 ```

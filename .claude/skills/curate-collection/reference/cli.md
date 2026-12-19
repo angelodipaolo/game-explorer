@@ -50,7 +50,7 @@ shelf.
   is no env var or config file that turns it on permanently, because a guard
   you can switch on and forget is a guard that is off.
 - **Every write announces its target first.** A mutating command prints
-  `→ POST http://cids-Mac-mini.local:3000/api/games/…` to stderr *before* it
+  `→ POST https://games.angelodipaolo.com/api/games/…` to stderr *before* it
   sends, so the host being changed is visible even if the command dies halfway.
 - **A 401 is never retried.** It means the token is missing or wrong. `gx`
   prints it and exits; fix the token, do not loop.
@@ -111,7 +111,7 @@ npm run gx -- games show cmti3bi…
 npm run gx -- codes add cmti3bi… \
   --kind game-genie --effect "Infinite lives" --code SXIOPO \
   --source-url "https://gamehacking.org/…"
-# → POST http://cids-Mac-mini.local:3000/api/games/cmti3bi…/codes
+# → POST https://games.angelodipaolo.com/api/games/cmti3bi…/codes
 
 # 4. Read it back.
 npm run gx -- codes list cmti3bi…

@@ -28,7 +28,7 @@ import { UsageError, type Target } from "./env";
  *    is ever wanted for a 5xx or a dropped connection, it goes *around* this
  *    function with an explicit status allowlist — not inside it.
  * 3. **Every mutating call announces its target on stderr before it writes.**
- *    `→ POST http://cids-Mac-mini.local:3000/api/games/xyz/codes`. It lives
+ *    `→ POST https://games.angelodipaolo.com/api/games/xyz/codes`. It lives
  *    here, not in `run.ts`, because "the author of the next command remembers
  *    to print the host" is exactly the kind of rule that decays. stderr, not
  *    stdout, so `--json` output stays a clean pipe.

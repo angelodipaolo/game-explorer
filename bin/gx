@@ -1,0 +1,16 @@
+#!/bin/bash
+# `gx` from any folder. `mini link` puts it on the PATH. The address and
+# token come from the environment, else ~/.config/game-explorer/config.json.
+set -euo pipefail
+self="$0"
+while [ -L "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
+done
+repo="$(cd "$(dirname "$self")/.." && pwd -P)"
+config="$HOME/.config/game-explorer/config.json"
+if [ -f "$config" ]; then
+  setting() { /usr/bin/plutil -extract "$1" raw -o - "$config"; }
+  export GAME_EXPLORER_URL="${GAME_EXPLORER_URL:-$(setting url)}" GAME_EXPLORER_TOKEN="${GAME_EXPLORER_TOKEN:-$(setting token)}"
+fi
+exec "$repo/node_modules/.bin/tsx" --tsconfig "$repo/tsconfig.json" "$repo/scripts/gx.ts" "$@"
