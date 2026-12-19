@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 /**
  * Auth (GAMEEXPLOR-0002), end to end.
  *
- * The rest of the suite runs against `npm run dev` on :3000, which runs in the
+ * The rest of the suite runs against a dev server on :23000, which runs in the
  * "open" mode (`AUTH_OPEN=1`, set by both the dev script and
  * `playwright.config.ts`) — gating it would mean setting up credentials to run
  * any test.

@@ -131,7 +131,10 @@ test("filters open as a sheet and apply instantly", async ({ page }) => {
 test("handheld-only games can be hidden", async ({ page }) => {
   await page.goto("/shelf");
   await page.getByTestId("open-filters").click();
-  await page.getByRole("checkbox", { name: /Hide handheld-only games/ }).check();
+  // Not `.check()`, which wants the tick at once: it follows the URL, a moment later.
+  const hide = page.getByRole("checkbox", { name: /Hide handheld-only games/ });
+  await hide.click();
+  await expect(hide).toBeChecked();
   await expect(page).toHaveURL(/handhelds=hide/);
   await page.getByTestId("close-filters").click();
   await expect(page.getByTestId("result-count")).toContainText("games");

@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = Number(process.env.E2E_PORT) || 3000;
+// Not 3000: on the Mac mini that is a live app, and `reuseExistingServer` would
+// aim these tests, which write, at real data.
+const port = Number(process.env.E2E_PORT) || 23000;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -34,7 +36,7 @@ export default defineConfig({
     // e2e/auth.spec.ts deliberately does *not* set it: it spawns its own
     // `next start` with real credentials.
     env: { AUTH_OPEN: "1" },
-    command: `npx next dev`,
+    command: `npx next dev -H 127.0.0.1 -p ${port}`,
     url: `http://localhost:${port}`,
     reuseExistingServer: true,
     timeout: 120_000,

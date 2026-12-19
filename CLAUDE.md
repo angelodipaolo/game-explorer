@@ -47,7 +47,7 @@ Next 16 differs from older Next: async `params`/`searchParams`, `proxy.ts` not
 ```bash
 npm run dev            # http://localhost:3000 — the local DEV COPY, never the collection
 npm run check          # lint + typecheck + unit tests + build — run before every commit
-npm run test:e2e       # Playwright, desktop + phone; reuses a running dev server on :3000
+npm run test:e2e       # Playwright, desktop + phone; on its own port (23000), never the live :3000
 npm run db:restore     # rebuild the local dev prisma/dev.db from data/snapshot.json
 npm run db:snapshot    # export the local dev DB to data/snapshot.json
 npm run catalog:sync   # refresh every linked catalog entry from IGDB
